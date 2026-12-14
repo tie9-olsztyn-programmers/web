@@ -4,6 +4,29 @@ title: Testy jednostkowe w TypeScript
 
 # Testy jednostkowe w TypeScript
 
+:::tip Konfiguracja `tsconfig.json`
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "strict": true,
+    "rewriteRelativeImportExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*"]
+}
+
+```
+:::
+
+
 :::tip Po co w ogóle pisać testy automatyczne?
 Wyobraź sobie, że właśnie napisałeś aplikację konsolową z menu na 8 opcji. Zmieniasz jedną linijkę w liczeniu punktów i chcesz sprawdzić, czy wszystko nadal działa.
 - **Bez testów:** uruchamiasz program, przeklikujesz ręcznie menu, wpisujesz 10 graczy, dodajesz mecz, sprawdzasz tabelę… i tracisz 5 minut po każdej drobnej poprawce.
@@ -22,7 +45,17 @@ Testy to „siatka bezpieczeństwa” — chronią przed przypadkowym zepsuciem 
 
 ## 1. Konfiguracja — najprostszy sposób (`node:test`)
 
-Nie musisz instalować ciężkich frameworków (jak Jest czy Mocha). Nowoczesny Node.js (wersja 20+) ma **wbudowany system testów** (`node:test`) oraz moduł do sprawdzania wyników (`node:assert/strict`).
+:::note
+Doinstaluj:
+
+
+`npm install -D tsx`
+
+:::
+
+Nie musisz instalować ciężkich frameworków (jak Jest czy Mocha).
+Nowoczesny Node.js (wersja 20+) ma **wbudowany system testów** (`node:test`) oraz
+moduł do sprawdzania wyników (`node:assert/strict`).
 
 Wystarczy, że w `package.json` masz skrypt uruchomieniowy z `tsx`:
 
@@ -120,7 +153,8 @@ Asercja to warunek, który musi być prawdziwy, aby test zakończył się sukces
 
 ## 4. Testowanie klasy, błędów i niemutowalności (przykład projektowy)
 
-W realnym projekcie testujemy nie tylko „szczęśliwe ścieżki” (*happy path*), ale też **przypadki brzegowe** (błędne dane, duplikaty) oraz **niemutowalność** (`spread`).
+W realnym projekcie testujemy nie tylko „szczęśliwe ścieżki” (*happy path*),
+ale też **przypadki brzegowe** (błędne dane, duplikaty) oraz **niemutowalność** (`spread`).
 
 ### Kod testowany: `src/models/Team.ts`
 

@@ -38,7 +38,8 @@ Aby pracować w nowoczesnym standardzie **ES Modules** (`import` / `export`) i p
 }
 ```
 
-Node.js ze względów historycznych domyślnie traktuje wszystkie pliki `.js` jako stary format **CommonJS** (`require()` / `module.exports`).
+Node.js ze względów historycznych domyślnie traktuje wszystkie pliki `.js`
+jako stary format **CommonJS** (`require()` / `module.exports`).
 
 Wpis `"type": "module"`:
 * **Przełącza Node.js na ES Modules** — dzięki temu po uruchomieniu programu Node rozumie składnię `import` / `export` zamiast rzucać błąd `SyntaxError: Cannot use import statement outside a module`.
@@ -56,38 +57,52 @@ Bez `"type": "module"` Node.js myśli, że piszesz w starym stylu `require()`, a
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
     "rootDir": "./src",
     "outDir": "./dist",
     "strict": true,
     "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "types": ["node"]
   },
   "include": ["src/**/*"]
 }
 ```
 
-### Co robią najważniejsze opcje?
-| Opcja | Co oznacza w praktyce? |
-| :--- | :--- |
-| `"module": "NodeNext"`<br />`"moduleResolution": "NodeNext"` | Dopasowuje sposób działania modułów i szukania plików 1:1 do aktualnych zasad Node.js (czyta `"type": "module"` z `package.json`). |
-| `"rewriteRelativeImportExtensions": true` | Pozwala pisać w kodzie prawdziwe ścieżki `from "./math.ts"`. Podczas kompilacji (`npx tsc`) TypeScript **sam zamienia `.ts` na `.js`** w folderze `dist/`. |
-| `"verbatimModuleSyntax": true` | Wymusza używanie `import type { ... }` dla interfejsów i typów. Dzięki temu kompilacja jest szybsza, a kod bezpieczny przy uruchamianiu bezpośrednio w Node.js. |
-| `"rootDir": "./src"`<br />`"outDir": "./dist"` | Rozdziela pliki źródłowe (`.ts`) od wynikowych (`.js`). |
-| `"target": "ES2022"` | Określa wersję nowoczesnego JavaScriptu, do której kompilowany jest kod. |
-| `"strict": true` | Włącza pełną kontrolę typów (wyłapuje potencjalne błędy przed uruchomieniem). |
+## Co za co odpowiada?
 
-:::warning Ważna zasada przy tej konfiguracji
+### Środowisko i moduły
 
-W trybie `NodeNext` + `"type": "module"` w lokalnych importach **zawsze podajemy pełną nazwę pliku z rozszerzeniem `.ts`** — także dla plików *barrel*:
+| Opcja | Wartość | Za co odpowiada |
+| --- | --- | --- |
+| `"target"` | `"ES2022"` | Określa wersję JavaScriptu wspieraną przez nasze środowisko, dzięki czemu możemy bez błędów używać nowoczesnych funkcji JS. |
+| `"module"` | `"ESNext"` | Włącza nowoczesny system modułów oparty na `import` i `export`. |
+| `"moduleResolution"` | `"bundler"` | Określa, jak TypeScript szuka importowanych plików. Tryb `bundler` jest elastyczny i nie wymusza dopisywania `.js` w lokalnych importach (dobrze działa z narzędziami takimi jak `tsx`). |
+| `"types"` | `["node"]` | Ładuje definicje typów dla Node.js (np. `process` czy wbudowane moduły `node:*`; wymaga paczki `@types/node`). |
 
-```ts
-import { add } from "./math.ts";                // ✅ poprawnie
-import { addStudent } from "./students/index.ts"; // ✅ poprawnie (barrel file)
-import { add } from "./math";                   // ❌ błąd w NodeNext
-```
+### Budowanie i struktura folderów
+
+| Opcja | Wartość | Za co odpowiada |
+| --- | --- | --- |
+| `"noEmit"` | `true` | TypeScript sprawdza wyłącznie błędy typów i nie generuje plików `.js` na dysku. |
+| `"rootDir"` | `"./src"` | Wskazuje główny folder z kodem źródłowym `.ts`. |
+| `"outDir"` | `"./dist"` | Folder docelowy dla skompilowanych plików `.js` *(działa dopiero po wyłączeniu `noEmit`)*. |
+| `"include"` | `["src/**/*"]` | Informuje TypeScript, aby sprawdzał wszystkie pliki wewnątrz folderu `src` i jego podfolderów. |
+
+### Kontrola jakości i składnia
+
+| Opcja | Wartość | Za co odpowiada |
+| --- | --- | --- |
+| `"strict"` | `true` | Włącza rygorystyczne sprawdzanie typów (wyłapuje błędy z `null`/`undefined` i blokuje przypadkowe typy `any`). |
+| `"verbatimModuleSyntax"` | `true` | Wymaga zapisu `import type { ... }` przy importowaniu samych typów, co ułatwia odróżnienie typów od wykonywalnego kodu. |
+| `"rewriteRelativeImportExtensions"` | `true` | Pozwala używać rozszerzenia `.ts` w lokalnych importach (np. `./tasks.ts`) i automatycznie zamienia je na `.js` podczas kompilacji. |
+| `"skipLibCheck"` | `true` | Pomija sprawdzanie typów wewnątrz zainstalowanych bibliotek (`node_modules`), co przyspiesza pracę TypeScriptu. |
+
+:::tip
+Ponieważ `"noEmit"` ma wartość `true`, uruchomienie `tsc` nie utworzy folderu `dist`. Opcje `outDir` oraz `rewriteRelativeImportExtensions` będą miały znaczenie dopiero wtedy, gdy zdecydujesz się kompilować projekt do plików `.js` (`"noEmit": false`).
 :::
 
 
