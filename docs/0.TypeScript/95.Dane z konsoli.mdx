@@ -1,0 +1,231 @@
+---
+title: Reading Console Input in TypeScript (readline-sync)"
+---
+
+
+# Talking to Your Users in TypeScript (`readline-sync`)
+
+When you build console apps (CLI) in Node.js, you quickly hit a wall: the built-in tools for
+reading keyboard input are **asynchronous**. That means you need to know `Promises`, `async/await`,
+or `callbacks` — scary stuff when you just want to ask the user for their name!
+
+To keep things simple and focus on loops, logic, and TypeScript types,
+we can use a library called **`readline-sync`**.
+
+It works **synchronously**. This is a fancy word meaning: *your program stops, grabs a coffee,
+and waits until the user types something and hits `Enter`.*
+(Just like `prompt()` in the browser or `input()` in Python).
+
+---
+
+## 1. Installation
+
+Node.js does not come with `readline-sync` out of the box, so we need to install it via `npm`.
+Since we are using TypeScript, we also need the types package (`@types/readline-sync`) so
+our code editor can help us with autocomplete and catch silly mistakes.
+
+Open your terminal in the project folder and run:
+
+```bash
+npm install readline-sync
+npm install -D @types/readline-sync
+```
+
+> **Pro Tip:** The `-D` flag (`--save-dev`) tells npm that these types are only for us — the developers — while writing code. The user doesn't care about them.
+
+---
+
+## 2. Your First Chat — Getting Text
+
+First, import the library at the very top of your `.ts` file.
+To ask for normal text (`string`), use the `.question()` method.
+
+```ts
+import readlineSync from 'readline-sync';
+
+const name: string = readlineSync.question('What is your name? ');
+const favoriteFood: string = readlineSync.question('What is your favorite food? ');
+
+console.log(`Hello, ${name}! Let's go eat some ${favoriteFood}!`);
+```
+
+### What happens here?
+
+1. The program prints `What is your name? ` and **freezes** completely.
+2. Once you type your name and press `Enter`, it saves the text into the `name` variable.
+3. Only then does it move to the next line and ask about food.
+
+---
+
+## 3. Getting Numbers (Because Users Lie)
+
+Rule number one of programming: **never trust the user.**
+If you ask for their age, someone will definitely type `"banana"`.
+
+If you use `.question()`, you get a `string`. Converting `"banana"` to a number gives you
+`NaN` (*Not a Number*), which can break your math.
+
+Luckily, `readline-sync` has built-in bouncers for numbers:
+
+* `readlineSync.questionInt()` — accepts only whole numbers (like `5` or `-10`).
+* `readlineSync.questionFloat()` — accepts decimal numbers (like `3.14` or `19.99`).
+
+```ts
+import readlineSync from 'readline-sync';
+
+const age: number = readlineSync.questionInt('How old are you? ');
+const height: number = readlineSync.questionFloat('How tall are you (in meters, e.g., 1.75)? ');
+
+console.log(`You are ${age} years old and ${height}m tall.`);
+```
+
+If the user types `"twenty"`, the library will politely say *"Input valid number, please"* and ask again.
+Your app won't crash!
+
+---
+
+## 4. Yes or No Questions (`keyInYN`)
+
+Sometimes you just want a simple `true` or `false` answer.
+Use `.keyInYN()`. The user doesn't even have to press `Enter` — just hitting the `y` (Yes) or `n` (No)
+key is enough.
+
+```ts
+import readlineSync from 'readline-sync';
+
+const launchRockets: boolean | string = readlineSync.keyInYN('Do you want to launch the rockets?');
+
+if (launchRockets === true) {
+  console.log('3... 2... 1... Blast off!');
+} else {
+  console.log('Okay, maybe tomorrow.');
+}
+```
+
+:::tip TypeScript Heads-Up
+`keyInYN` returns `true` (for `Y`), `false` (for `N`),
+or an empty string `''` (if the user panics and hits `Space` or `Esc`).
+That's why we check `launchRockets === true`.
+
+:::
+
+---
+
+## 5. Instant Console Menu (`keyInSelect`)
+
+Building a menu with `console.log` and ten `if/else` statements is boring.
+`readline-sync` has `.keyInSelect()`, which builds a numbered menu for you and even adds a `CANCEL` option.
+
+```ts
+import readlineSync from 'readline-sync';
+
+const options: string[] = ['Fight the dragon', 'Run away', 'Eat a sandwich'];
+
+// Returns the index (0, 1, 2...) or -1 if the user picks CANCEL [0]
+const choiceIndex: number = readlineSync.keyInSelect(options, 'What do you do?');
+
+if (choiceIndex === -1) {
+  console.log('You closed the game. Goodbye!');
+} else {
+  console.log(`You chose: ${options[choiceIndex]} (index: ${choiceIndex})`);
+}
+```
+
+**What it looks like in the terminal:**
+
+```text
+[1] Fight the dragon
+[2] Run away
+[3] Eat a sandwich
+[0] CANCEL
+
+What do you do? [1, 2, 3, 0]:
+```
+
+---
+
+## 6. Custom Validation (No Empty Text Allowed!)
+
+The `.question()` method allows the user to just hit `Enter` without typing anything (it returns `""`).
+Also, sneaky users might just press the `Spacebar` five times.
+
+To stop this, we use a `while` loop and the `.trim()` method (which removes empty spaces from the start and
+end of text).
+
+```ts
+import readlineSync from 'readline-sync';
+
+function getNonEmptyText(promptMessage: string): string {
+  let text: string = '';
+
+  while (text.trim() === '') {
+    text = readlineSync.question(promptMessage);
+
+    if (text.trim() === '') {
+      console.log('Error: You cannot leave this blank! Try again.');
+    }
+  }
+
+  return text.trim();
+}
+
+const heroName = getNonEmptyText('Enter your hero name: ');
+console.log(`Welcome, ${heroName}!`);
+```
+
+---
+
+## 7. Putting It All Together: A Mini To-Do App
+
+Let's combine everything into a real app loop that keeps running until the user decides to quit.
+
+```ts
+import readlineSync from 'readline-sync';
+
+const tasks: string[] = [];
+const menuOptions: string[] = ['Add a new task', 'Show all tasks'];
+
+let isRunning: boolean = true;
+
+while (isRunning) {
+  console.log('\n--- SUPER TASK MANAGER ---');
+  const choice: number = readlineSync.keyInSelect(menuOptions, 'Pick an action:');
+
+  switch (choice) {
+    case 0: // Add a new task
+      const newTask: string = readlineSync.question('Write your task: ').trim();
+      if (newTask !== '') {
+        tasks.push(newTask);
+        console.log('Task added!');
+      } else {
+        console.log('Nice try, but you cannot add an empty task.');
+      }
+      break;
+
+    case 1: // Show all tasks
+      console.log('\nYour Tasks:');
+      if (tasks.length === 0) {
+        console.log('(Nothing here yet. Go take a nap!)');
+      } else {
+        tasks.forEach((task, index) => {
+          console.log(`${index + 1}. ${task}`);
+        });
+      }
+      readlineSync.question('\nPress Enter to continue...');
+      break;
+
+    case -1: // Picked [0] CANCEL
+      console.log('See you later!');
+      isRunning = false;
+      break;
+  }
+}
+```
+
+---
+
+## Challenges for You
+
+1. **BMI Calculator:** Write a program that asks for the user's weight (in kg) and height (in meters), calculates BMI , and prints a message (underweight, normal, overweight). Make sure to use the right method for decimal numbers!
+2. **Secret Agent Login:** Create a password check (Hint: check the `readline-sync` docs for the `{ hideEchoBack: true }` option in `.question()` so the password shows up as stars `***`). Give the user only 3 tries before locking them out.
+3. **Upgrade the Task Manager:** Take the code from Section 7 and add a third menu option: `Delete a task`. When selected, show the list of tasks and ask for the task number to delete. *(Don't forget to check if that number actually exists in the array!)*

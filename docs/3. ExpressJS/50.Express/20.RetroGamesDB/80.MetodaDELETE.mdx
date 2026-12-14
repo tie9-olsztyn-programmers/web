@@ -1,96 +1,175 @@
 ---
-title: Metoda `DELETE`
+title: Metoda DELETE
+description: Usuwanie zasobów w REST API za pomocą metody DELETE w Express.js i TypeScript – walidacja ID (Number.isNaN i Number.isInteger), usuwanie elementu przez splice() oraz wybór między kodem 200 OK a 204 No Content.
 ---
 
-
 # Metoda `DELETE`
+
 ## Podstawowe pojęcia
+
 :::note Co to jest metoda `DELETE`?
-Metoda `DELETE` służy do usuwania istniejącego zasobu na serwerze.
+Metoda **`DELETE`** służy do **usuwania istniejącego zasobu** na serwerze.
 
-Żądanie zawiera `ID` zasobu w URL (np. `/games/123`).
-Serwer znajduje i usuwa element, a potem potwierdza sukces (kod `200`/`204`).
-
-:::tip Metafora:
-Serwer to biblioteka z książkami.
-- `GET`     = „Pokaż książkę”.
-- `POST`    = „Dodaj nową książkę”.
-- `PUT`     = „Zaktualizuj opis książki”.
-- `DELETE`  = „Spal tę książkę” – znika na zawsze!
-
+- Żądanie zawiera identyfikator zasobu w ścieżce URL (np. `DELETE /games/4`).
+- Serwer waliduje `ID`, odszukuje element, usuwa go i potwierdza wykonanie operacji odpowiednim kodem statusu (`200 OK` lub `204 No Content`).
 :::
 
-:::tip Co robi `isNaN()`
-- `isNaN()` (skrót od is *Not a Number*),
-- sprawdza, czy przekazana wartość nie jest liczbą (`NaN` — `Not-a-Number`),
-- zwraca wartość logiczną (true / false).
+:::tip Metafora biblioteki 📚
+Wyobraź sobie, że serwer Express.js to biblioteka z książkami:
+- **`GET`** – *„Pokaż mi tę książkę.”*
+- **`POST`** – *„Dodaj nową książkę do katalogu.”*
+- **`PUT` / `PATCH`** – *„Zaktualizuj kartę katalogową książki.”*
+- **`DELETE`** – *„Wycofaj i usuń tę książkę ze zbioru”* – znika z systemu!
+:::
 
-Przykłady:
+---
+
+## Walidacja `ID` – `Number.isNaN()` i `Number.isInteger()`
+
+Zanim poszukamy gry w tablicy `games`, musimy upewnić się, że przekazane w URL `:id` faktycznie jest poprawną **dodatnią liczbą całkowitą**.
+
+:::tip Co robi `Number.isNaN()` i czym różni się od globalnego `isNaN()`?
+**`NaN`** (*Not-a-Number*) to specjalna wartość w JavaScript oznaczająca wynik niepoprawnej operacji liczbowej – na przykład `Number("abc")` zwraca właśnie `NaN`.
+
+W TypeScript używamy bezpiecznych metod z obiektu **`Number`**:
+- **`Number.isNaN(val)`** – zwraca `true` wyłącznie wtedy, gdy `val` ma dokładnie wartość `NaN` (w przeciwieństwie do starego, globalnego `isNaN()`, które po cichu konwertowało dane i potrafiło zwracać mylące wyniki, np. dla pustego napisu `""`).
+- **`Number.isInteger(val)`** – sprawdza, czy wartość jest **liczbą całkowitą** (automatycznie zwraca `false` dla `NaN`, `Infinity` oraz ułamków takich jak `2.5`!).
+
 ```ts
-isNaN(10);        // false  → to jest liczba
-isNaN("10");      // false  → tekst "10" da się zamienić na liczbę
-isNaN("abc");     // true   → nie da się zamienić na liczbę
-isNaN(undefined); // true   → nie jest liczbą
-isNaN(NaN);       // true   → oczywiście ;)
+Number.isNaN(Number("10"));    // false -> 10 to poprawna liczba
+Number.isNaN(Number("abc"));   // true  -> "abc" zamienia się na NaN
+Number.isNaN(NaN);             // true
 
+Number.isInteger(10);          // true  -> liczba całkowita
+Number.isInteger(2.5);         // false -> ułamek (odrzuci np. /games/2.5)
+Number.isInteger(NaN);         // false -> odrzuci też NaN (np. /games/abc)
+```
+:::
+
+Dzięki temu jeden prosty warunek:
+
+```ts
+if (!Number.isInteger(id) || id <= 0)
 ```
 
-:::
+od razu odrzuca wszystkie błędne przypadki: tekst (`/games/abc`), ułamki (`/games/2.5`), zero (`/games/0`) i liczby ujemne (`/games/-4`).
 
-## Definicja trasy z `DELETE`
+---
+
+## Jak działa `games.splice(index, 1)`?
+
+Pamiętasz z lekcji o dodawaniu danych, że `games` jest wyeksportowane jako `export const games`? Nie możemy podmienić samej zmiennej przez `games = games.filter(...)`, więc usuwamy element **w miejscu** za pomocą metody tablicowej **`.splice()`**:
+
+```ts
+const deletedGame = games.splice(index, 1)[0];
+```
+
+Co dzieje się krok po kroku:
+1. **`games.splice(index, 1)`** usuwa z tablicy `games` dokładnie **`1`** element zaczynając od pozycji `index`.
+2. Metoda `.splice()` zawsze zwraca **nową tablicę z usuniętymi elementami** (w naszym przypadku tablicę jednoelementową `[ { id: 4, ... } ]`).
+3. Dopisek **`[0]`** wyciąga z tej tablicy sam usunięty obiekt gry, dzięki czemu możemy go odesłać klientowi w potwierdzeniu.
+
+---
+
+## Definicja trasy `DELETE /games/:id`
+
+Dodaj obsługę metody `DELETE` w pliku `src/app.ts`:
+
 ```ts
 app.delete("/games/:id", (req: Request, res: Response) => {
-    try {
-        const id = Number(req.params.id);
+  try {
+    const id = Number(req.params.id);
 
-        // Walidacja ID
-        if (isNaN(id) || id <= 0) {
-            return res.status(400).json({ message: "Invalid ID value — please provide a positive integer." });
-        }
-
-        const index = games.findIndex(g => g.id === id);
-        if (index === -1) {
-            return res.status(404).json({ message: "Game not found" });
-        }
-
-        // Usuń grę
-        const deletedGame = games.splice(index, 1)[0];
-
-
-        res.json({
-            message: "Game deleted successfully!",
-            deleted: deletedGame
-        });
-    } catch (error) {
-        console.error("Error deleting the game: ", error);
-        res.status(500).json({ message: "Internal server error" });
+    // 1. Walidacja ID – wymagamy dodatniej liczby całkowitej
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        message: "Invalid ID value — please provide a positive integer.",
+      });
     }
-});
 
+    // 2. Wyszukanie indeksu gry w tablicy
+    const index = games.findIndex((g) => g.id === id);
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    // 3. Usunięcie gry w miejscu i pobranie usuniętego obiektu
+    const deletedGame = games.splice(index, 1)[0];
+
+    // 4. Potwierdzenie usunięcia (200 OK z obiektem usuniętej gry)
+    res.json({
+      message: "Game deleted successfully!",
+      deleted: deletedGame,
+    });
+  } catch (error) {
+    console.error("Error deleting the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
 ```
 
-## Zapytania klienta
-```http request
+:::tip `200 OK` czy `204 No Content` – co zwrócić po `DELETE`?
+W REST API oba podejścia są poprawne i często spotykane w praktyce:
 
-# sprawdzamy przed skasowaniem
-### get na grze id=4
+| Kod statusu | Zapis w Express.js | Kiedy wybrać? |
+| --- | --- | --- |
+| **`200 OK`** | `res.json({ message: "...", deleted: deletedGame })` | Gdy chcesz zwrócić klientowi komunikat potwierdzający lub kopię usuniętego obiektu (np. do funkcji „Cofnij usunięcie”). |
+| **`204 No Content`** | `res.sendStatus(204)` | Gdy operacja się powiodła i nie ma potrzeby wysyłać żadnej treści odpowiedzi (*body* musi pozostać puste). |
+:::
+
+---
+
+## Zapytania testowe (`requests/games-requests.http`)
+
+Dodaj poniższe zapytania do pliku `requests/games-requests.http` i uruchamiaj je po kolei, obserwując kody statusu:
+
+```http
+@baseUrl = http://localhost:3000
+
+### 1. Sprawdź grę o ID 4 przed usunięciem (oczekiwany status: 200 OK – River Raid)
 GET {{baseUrl}}/games/4
 Accept: application/json
 
-
-
-# { id: 4, title: "River Raid", year: 1982, platform: "Atari 800XL", genre: "Shooter"},
-### Delete - kasowanie gry o id = 4
+### 2. Usuń grę o ID 4 (oczekiwany status: 200 OK z usuniętym obiektem)
 DELETE {{baseUrl}}/games/4
 Accept: application/json
 
-
-# sprawdzamy czy skasowano
-### get na grze id=4
+### 3. Sprawdź ponownie grę o ID 4 (oczekiwany status: 404 Not Found)
 GET {{baseUrl}}/games/4
 Accept: application/json
 
+### 4. Próba ponownego usunięcia tej samej gry (oczekiwany status: 404 Not Found)
+DELETE {{baseUrl}}/games/4
+Accept: application/json
 
+### 5. Test walidacji – tekst zamiast ID (oczekiwany status: 400 Bad Request)
+DELETE {{baseUrl}}/games/abc
+Accept: application/json
 
-
+### 6. Test walidacji – liczba niecałkowita lub ujemna (oczekiwany status: 400 Bad Request)
+DELETE {{baseUrl}}/games/2.5
+Accept: application/json
 ```
+
+---
+
+## Podsumowanie pełnego CRUD w `RetroGamesDB`
+
+Mamy już kompletną obsługę wszystkich operacji **CRUD** na zasobie `/games`:
+
+| Operacja CRUD | Metoda HTTP | Endpoint | Kod sukcesu |
+| --- | --- | --- | --- |
+| **R**ead (lista / filtrowanie) | `GET` | `/games` | `200 OK` |
+| **R**ead (jeden element) | `GET` | `/games/:id` | `200 OK` |
+| **C**reate (dodawanie) | `POST` | `/games` | `201 Created` |
+| **U**pdate (pełna zmiana) | `PUT` | `/games/:id` | `200 OK` |
+| **U**pdate (częściowa zmiana) | `PATCH` | `/games/:id` | `200 OK` |
+| **D**elete (usuwanie) | `DELETE` | `/games/:id` | `200 OK` / `204 No Content` |
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Przetestuj wariant `204 No Content`:** zamień `res.json({ ... })` w `DELETE /games/:id` na `res.sendStatus(204)`, wyślij żądanie usunięcia i zobacz w panelu *HTTP Response*, jak wygląda odpowiedź bez ciała.
+2. **Sprawdź współpracę `DELETE` z `POST`:** usuń grę o ID `4`, dodaj nową grę przez `POST /games`, a następnie pobierz całą listę `GET /games` – upewnij się, że nowa gra otrzymała unikalne `id` i nie koliduje z żadną istniejącą.
+3. **Dodaj trasę `DELETE /games?platform=Arcade` (dla chętnych):** spróbuj dopisać osobną ścieżkę pozwalającą usunąć wszystkie gry z danej platformy i zwrócić liczbę usuniętych wpisów (pamiętaj o walidacji, by bez parametru `platform` nie skasować całej bazy!).

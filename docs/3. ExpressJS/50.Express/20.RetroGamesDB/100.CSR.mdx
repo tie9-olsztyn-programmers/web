@@ -1,219 +1,448 @@
 ---
-title: Wzorzec CSR - *Controller-Service-Repository Pattern*
+title: Wzorzec CSR (Controller-Service-Repository)
+description: Refaktoryzacja aplikacji RetroGamesDB do architektury warstwowej CSR (Controller-Service-Repository) w Express.js i TypeScript – podział na routes, middlewares, controllers, services i repositories.
 ---
 
-# Wzorzec CSR
+# Wzorzec CSR (*Controller–Service–Repository*)
+
+W poprzednich lekcjach przenieśliśmy trasy do `routes/games.ts`, wydzieliliśmy walidację do `middlewares/` oraz operacje na plikach do `utils/fileUtils.ts`. Mimo to plik `routes/games.ts` nadal robi zbyt wiele naraz: odczytuje żądania HTTP, filtruje gry, generuje `id`, zapisuje dane na dysku i odsyła odpowiedzi.
+
+W tej lekcji zrobimy finalny krok architektoniczny – wprowadzimy popularny w aplikacjach backendowych wzorzec **CSR (*Controller–Service–Repository*)**.
+
+---
+
+## Co to jest wzorzec CSR?
 
 :::note Co to jest CSR?
-*Controller-Service-Repository*
-– to popularny wzorzec architektury backendowej,
-- oddziela od siebie:
-    - obsługę HTTP,
-    - logikę biznesową
-    - dostęp do danych.
+**CSR** (*Controller–Service–Repository*) to wzorzec architektury warstwowej, który dzieli kod backendowy na **trzy niezależne warstwy** o jasno określonych rolach:
+- **`Controller`** – obsługuje warstwę HTTP (odbiera `req`, wywołuje odpowiednią usługę i odsyła `res` z kodem statusu).
+- **`Service`** – zawiera **logikę biznesową** aplikacji (filtrowanie, walidacja reguł domenowych, generowanie `id`, łączenie danych).
+- **`Repository`** – odpowiada wyłącznie za **dostęp do danych** (odczyt i zapis w pliku JSON lub bazie danych).
 :::
 
+### Przepływ żądania przez warstwy
+
+```text
+Klient (HTTP)
+   │
+   ▼
+[ Routes + Middleware ]   ← dopasowanie ścieżki i wstępna walidacja (validateId, validateGame)
+   │
+   ▼
+[ Controller ]            ← tłumaczy HTTP (req.params, req.query, req.body) na wywołania Service
+   │
+   ▼
+[ Service ]               ← logika biznesowa (filtrowanie, reguły, tworzenie obiektu Game)
+   │
+   ▼
+[ Repository ]            ← odczyt i zapis danych (fileUtils / baza danych)
+   │
+   ▼
+[ gamesData.json ]
+```
+
+:::tip Metafora CSR: jak działa Netflix? 🎬
 W skrócie:
-- *Controller* obsługuje *request*, formułuje *response*,
-- *Service* zawiera logikę aplikacji, operacje na danych
-- *Repository* zajmuje się komunikacją z bazą danych lub plikami.
+- **`Controller`** mówi: *„co klient chce”*,
+- **`Service`** mówi: *„jak to zrobić zgodnie z zasadami firmy”*,
+- **`Repository`** mówi wyłącznie: *„gdzie to leży i jak to zapisać”*.
 
-:::tip CSR metaforycznie
-- `Controller` mówi „co klient chce”,
-- `Service` mówi „jak to zrobić zgodnie z zasadami firmy”,
-- `Repository` mówi tylko „gdzie to leży i jak zapisać”.
-
-bardziej metaforycznie CSR jako Netflix
-- `Controller` aplikacja na telewizorze / strona internetowa
-    - "Klikasz *Odtwórz Stranger Things* i dostajesz film"
-- `Service` Mózg Netflixa
-    - "Wie, że masz konto premium"
-    - "Wie, że już obejrzałeś 3 sezony, że teraz możesz 4"
-    - "Wie, że w Polsce ten serial ma polskie napisy"
-- `Repository` serwery z filmami (Amazon S3, bazy danych)
-    - "Tylko oddaje plik wideo i metadane"
-    - "Nie wie kto ogląda i dlaczego"
-
+**Porównanie z serwisem Netflix:**
+- **`Controller`** – aplikacja na telewizorze lub przeglądarce:
+  - *„Użytkownik kliknął Odtwórz Stranger Things → wyślij żądanie i wyświetl wynik.”*
+- **`Service`** – „mózg” Netflixa:
+  - sprawdza, czy masz aktywny abonament,
+  - pamięta, że obejrzałeś 3 sezony i podsuwa 4. sezon,
+  - dobiera polskie napisy na podstawie regionu.
+- **`Repository`** – serwery z plikami wideo i baza danych (np. Amazon S3 / PostgreSQL):
+  - oddaje konkretny plik wideo i metadane,
+  - nie interesuje się tym, *kto* ogląda i *dlaczego*.
 :::
 
+---
 
-## Tworzymy `Repository`
-- zamieńmy nazwę folderu `models` na `types`, aby uzgodnić strukturę z dobrymi praktykami w Node.js + TypeScript
-- utworzymy folder `repository` w `src`
-- utworzymy plik `games.repository.ts`
+## Docelowa struktura projektu
+
+Zanim zaczniemy tworzyć nowe pliki, uporządkujmy nazewnictwo w projekcie zgodnie z konwencją projektów Node.js + TypeScript (katalogi w **liczbie mnogiej**, nazwy plików w `camelCase` z wyraźną rolą po kropce):
+- zamieniamy nazwę folderu `src/models/` na **`src/types/`** (ponieważ trzymamy tam czyste interfejsy TypeScript, bez logiki ORM),
+- ujednolicamy nazwy plików w `src/middlewares/` na `camelCase`: `gameValidator.ts`, `queryDebugger.ts`, `validateId.ts`,
+- dodajemy foldery **`src/repositories/`**, **`src/services/`** oraz **`src/controllers/`**.
+
+```text
+retro-games-db/
+├── requests/
+│   └── games-requests.http
+└── src/
+    ├── app.ts
+    ├── controllers/
+    │   └── games.controller.ts   ◀── warstwa HTTP (req / res)
+    ├── data/
+    │   └── gamesData.json
+    ├── middlewares/
+    │   ├── gameValidator.ts
+    │   ├── queryDebugger.ts
+    │   └── validateId.ts         ◀── nowy middleware walidujący :id
+    ├── repositories/
+    │   └── games.repository.ts   ◀── dostęp do pliku JSON
+    ├── routes/
+    │   └── games.routes.ts       ◀── czysta mapa tras
+    ├── services/
+    │   └── games.service.ts      ◀── logika biznesowa
+    ├── types/
+    │   └── game.ts               ◀── przemianowane z models/game.ts
+    └── utils/
+        └── fileUtils.ts
+```
+
+---
+
+## Krok 1: Warstwa `Repository` (`src/repositories/games.repository.ts`)
+
+Utwórz folder `src/repositories` i plik **`games.repository.ts`**. To **jedyne miejsce w całej aplikacji**, które wie, że dane leżą w pliku `gamesData.json`.
+
 ```ts
-import { readJSON, writeJSON } from "../utils/fileUtils"
-import { Game } from "../types/game";
+import { readJSON, writeJSON } from "../utils/fileUtils";
+import type { Game } from "../types/game";
 
-const fileName = "gamesData.json";
+const FILE_NAME = "gamesData.json";
 
 export function findAll(): Game[] {
-    return readJSON(fileName);
+  return readJSON<Game>(FILE_NAME);
 }
 
 export function findById(id: number): Game | undefined {
-    return readJSON(fileName).find(g => g.id === id);
+  return readJSON<Game>(FILE_NAME).find((g) => g.id === id);
 }
 
-export function save(games: Game[]): void {
-    writeJSON(fileName, games);
+export function saveAll(games: Game[]): void {
+  writeJSON<Game>(FILE_NAME, games);
 }
 
 export function deleteById(id: number): Game | null {
-    const games: Game[] = readJSON(fileName);
-    const index = games.findIndex(g => g.id === id);
-    if (index === -1) return null;
+  const games = readJSON<Game>(FILE_NAME);
+  const index = games.findIndex((g) => g.id === id);
+  if (index === -1) {
+    return null;
+  }
 
-    const deleted: Game = games.splice(index, 1)[0];
-    writeJSON(fileName, games);
+  const deleted = games.splice(index, 1)[0];
+  writeJSON<Game>(FILE_NAME, games);
 
-    return deleted;
+  return deleted;
 }
 ```
 
-## Tworzymy `Service` - CRUD
-- utwórz folder `src/services
-- w folderze utwórz plik `games.service.ts`
+:::tip Największa zaleta warstwy Repository
+Gdy w przyszłości zastąpisz plik `gamesData.json` prawdziwą bazą danych (np. PostgreSQL, SQLite lub MongoDB), przepiszesz **wyłącznie plik `games.repository.ts`**. Kontrolery, trasy i logika w serwisie pozostaną praktycznie nietknięte!
+:::
+
+---
+
+## Krok 2: Warstwa `Service` (`src/services/games.service.ts`)
+
+Utwórz folder `src/services` i plik **`games.service.ts`**. Zauważ, że w tym pliku **nie ma żadnego importu z `"express"`** – serwis nie wie nic o `req`, `res` ani kodach statusu HTTP. Operuje wyłącznie na czystych danych TypeScript.
+
+To tutaj przenosimy również logikę filtrowania gier z lekcji o `GET`:
+
 ```ts
-import { Game } from "../types/Game";
+import type { Game } from "../types/game";
 import * as repo from "../repositories/games.repository";
 
-export function getAllGames() {
-    return repo.findAll();
+export interface GameFilters {
+  maxYear?: number;
+  platform?: string;
 }
 
-export function getGameById(id: number) {
-    return repo.findById(id);
+export function getAllGames(filters: GameFilters = {}): Game[] {
+  const games = repo.findAll();
+  const { maxYear, platform } = filters;
+
+  return games.filter((game) => {
+    if (maxYear !== undefined && game.year > maxYear) {
+      return false;
+    }
+
+    if (platform) {
+      const queryPlatform = platform.toLowerCase();
+      const gamePlatform = game.platform.toLowerCase();
+      if (!gamePlatform.includes(queryPlatform)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
 }
 
-export function createGame(data: Omit<Game, "id">) {
-    const games = repo.findAll();
-    const newGame: Game = {
-        id: Date.now(),
-        ...data
-    };
-    games.push(newGame);
-    repo.save(games);
-    return newGame;
+export function getGameById(id: number): Game | undefined {
+  return repo.findById(id);
 }
 
-export function updateGame(id: number, update: Partial<Game>) {
-    const games = repo.findAll();
-    const index = games.findIndex(g => g.id === id);
-    if (index === -1) return null;
+export function createGame(data: Omit<Game, "id">): Game {
+  const games = repo.findAll();
+  const newGame: Game = {
+    id: Date.now(),
+    title: data.title.trim(),
+    year: data.year,
+    platform: data.platform.trim(),
+    genre: data.genre.trim(),
+  };
 
-    games[index] = { ...games[index], ...update, id };
-    repo.save(games);
-    return games[index];
+  games.push(newGame);
+  repo.saveAll(games);
+  return newGame;
 }
 
-export function deleteGame(id: number) {
-    const games = repo.findAll();
-    const index = games.findIndex(g => g.id === id);
-    if (index === -1) return null;
+export function replaceGame(id: number, data: Omit<Game, "id">): Game | null {
+  const games = repo.findAll();
+  const index = games.findIndex((g) => g.id === id);
+  if (index === -1) {
+    return null;
+  }
 
-    const deleted = games.splice(index, 1)[0];
-    repo.save(games);
-    return deleted;
+  const updatedGame: Game = {
+    id,
+    title: data.title.trim(),
+    year: data.year,
+    platform: data.platform.trim(),
+    genre: data.genre.trim(),
+  };
+
+  games[index] = updatedGame;
+  repo.saveAll(games);
+  return updatedGame;
 }
 
+export function patchGame(id: number, updates: Partial<Omit<Game, "id">>): Game | null {
+  const games = repo.findAll();
+  const index = games.findIndex((g) => g.id === id);
+  if (index === -1) {
+    return null;
+  }
 
+  games[index] = { ...games[index], ...updates, id };
+  repo.saveAll(games);
+  return games[index];
+}
 
+export function deleteGame(id: number): Game | null {
+  // Delegujemy operację usuwania bezpośrednio do repozytorium
+  return repo.deleteById(id);
+}
 ```
 
-## Tworzymy `Controller`
-- utworzymy folder `controllers`
-- utworzymy plik `games.controller.ts`
+---
+
+## Krok 3: Middleware `validateId` (`src/middlewares/validateId.ts`)
+
+Zanim napiszemy kontroler, wydzielmy powtarzającą się walidację parametru `:id` do osobnego middleware **`src/middlewares/validateId.ts`**. Dzięki temu kontroler nie będzie musiał w czterech funkcjach powtarzać tego samego warunku `if (!Number.isInteger(id) || id <= 0)`.
+
+```ts
+import { Request, Response, NextFunction } from "express";
+
+export function validateId(req: Request, res: Response, next: NextFunction) {
+  const id = Number(req.params.id);
+
+  // Sprawdzamy, czy ID jest dodatnią liczbą całkowitą (odrzuca tekst, NaN, ułamki, 0 i ujemne)
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      message: "Invalid ID: ID must be a positive integer.",
+    });
+  }
+
+  // Wszystko OK -> przechodzimy dalej do kontrolera
+  next();
+}
+```
+
+---
+
+## Krok 4: Warstwa `Controller` (`src/controllers/games.controller.ts`)
+
+Utwórz folder `src/controllers` i plik **`games.controller.ts`**. Kontroler jest „cienki” (*thin controller*) – wyłącznie rozpakowuje dane z `req`, przekazuje je do `service` i zwraca odpowiedź HTTP z odpowiednim statusem:
+
 ```ts
 import { Request, Response } from "express";
-import * as service from "../services/games.sevice";
+import * as service from "../services/games.service";
+import type { Game } from "../types/game";
 
 export function getAll(req: Request, res: Response) {
-    res.json(service.getAllGames());
+  try {
+    const { year, platform } = req.query;
+    let maxYear: number | undefined;
+
+    if (typeof year === "string") {
+      maxYear = Number(year);
+      if (Number.isNaN(maxYear)) {
+        return res.status(400).json({ message: "Query parameter 'year' must be a number" });
+      }
+    }
+
+    const games = service.getAllGames({
+      maxYear,
+      platform: typeof platform === "string" ? platform : undefined,
+    });
+
+    res.json(games);
+  } catch (error) {
+    console.error("Error getting games:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 }
 
 export function getOne(req: Request, res: Response) {
+  try {
     const game = service.getGameById(Number(req.params.id));
-    if (!game) return res.status(404).json({ message: "Game not found" });
+    if (!game) {
+      return res.status(404).json({ message: "Game not found" });
+    }
     res.json(game);
+  } catch (error) {
+    console.error("Error getting game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 }
 
 export function create(req: Request, res: Response) {
-    const newGame = service.createGame(req.body);
+  try {
+    const { title, year, platform, genre } = req.body;
+    const newGame = service.createGame({ title, year, platform, genre });
     res.status(201).json(newGame);
+  } catch (error) {
+    console.error("Error creating game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 }
 
-export function update(req: Request, res: Response) {
-    const updated = service.updateGame(Number(req.params.id), req.body);
-    if (!updated) return res.status(404).json({ message: "Game not found" });
+export function replace(req: Request, res: Response) {
+  try {
+    const id = Number(req.params.id);
+    const { title, year, platform, genre } = req.body;
+    const updated = service.replaceGame(id, { title, year, platform, genre });
+
+    if (!updated) {
+      return res.status(404).json({ message: "Game not found" });
+    }
     res.json(updated);
+  } catch (error) {
+    console.error("Error replacing game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+}
+
+export function patch(req: Request, res: Response) {
+  try {
+    const id = Number(req.params.id);
+    const { title, year, platform, genre } = req.body ?? {};
+    const updates: Partial<Omit<Game, "id">> = {};
+
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({ message: "Invalid 'title'" });
+      }
+      updates.title = title.trim();
+    }
+
+    if (year !== undefined) {
+      if (typeof year !== "number" || !Number.isInteger(year)) {
+        return res.status(400).json({ message: "Invalid 'year'" });
+      }
+      updates.year = year;
+    }
+
+    if (platform !== undefined) {
+      if (typeof platform !== "string" || !platform.trim()) {
+        return res.status(400).json({ message: "Invalid 'platform'" });
+      }
+      updates.platform = platform.trim();
+    }
+
+    if (genre !== undefined) {
+      if (typeof genre !== "string" || !genre.trim()) {
+        return res.status(400).json({ message: "Invalid 'genre'" });
+      }
+      updates.genre = genre.trim();
+    }
+
+    const updated = service.patchGame(id, updates);
+    if (!updated) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+    res.json(updated);
+  } catch (error) {
+    console.error("Error patching game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 }
 
 export function remove(req: Request, res: Response) {
+  try {
     const deleted = service.deleteGame(Number(req.params.id));
-    if (!deleted) return res.status(404).json({ message: "Game not found" });
-    res.json(deleted);
+    if (!deleted) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+    res.json({
+      message: "Game deleted successfully!",
+      deleted,
+    });
+  } catch (error) {
+    console.error("Error deleting game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 }
 ```
 
-## Modyfikujemy `routes/games.ts`
-- zmieńmy nazwę tego pliku na `games.routes.ts`
-- zawartość tego pliku to teraz tylko:
+---
+
+## Krok 5: Czysta mapa tras (`src/routes/games.routes.ts`) i aktualizacja `src/app.ts`
+
+Zmień nazwę pliku `src/routes/games.ts` na **`src/routes/games.routes.ts`**. Zobacz, jak przejrzyście wygląda teraz cała definicja API dla zasobu gier – na jeden rzut oka widać wszystkie endpointy, ich middleware oraz metody kontrolera:
+
 ```ts
+import { Router } from "express";
 import * as controller from "../controllers/games.controller";
 import { validateGame } from "../middlewares/gameValidator";
 import { validateId } from "../middlewares/validateId";
+import { queryDebugger } from "../middlewares/queryDebugger";
 
 const router = Router();
 
-router.get("/", controller.getAll);
+router.get("/", queryDebugger, controller.getAll);
 router.get("/:id", validateId, controller.getOne);
 
 router.post("/", validateGame, controller.create);
-router.put("/:id", validateId, validateGame, controller.update);
-router.patch("/:id", validateId, controller.update);
+router.put("/:id", validateId, validateGame, controller.replace);
+router.patch("/:id", validateId, controller.patch);
 
 router.delete("/:id", validateId, controller.remove);
 
 export default router;
 ```
-- dopasowałem nazwę pliku do nazwy `gameValidator` (bo był `GameValidator`)
-- brakuje nam middleware `validateId`:
+
+:::warning Pamiętaj o aktualizacji importu w `src/app.ts`!
+Ponieważ zmieniliśmy nazwę pliku z `games.ts` na `games.routes.ts`, zaktualizuj ścieżkę importu w głównym pliku **`src/app.ts`**:
+
 ```ts
-import { Request, Response, NextFunction } from "express";
-
-export function validateId(req: Request, res: Response, next: NextFunction) {
-    const id = Number(req.params.id);
-
-    // Czy to liczba?
-    if (isNaN(id)) {
-        return res.status(400).json({
-            message: "Invalid ID: ID must be a number."
-        });
-    }
-
-    // Czy dodatnia?
-    if (id <= 0) {
-        return res.status(400).json({
-            message: "Invalid ID: ID must be a positive number."
-        });
-    }
-
-    // OK → przechodzimy dalej
-    next();
-}
-
+import gamesRouter from "./routes/games.routes";
 ```
+:::
 
+---
 
+## Podsumowanie odpowiedzialności warstw
 
+| Warstwa / plik | Czym się zajmuje? | Czego **NIE** robi? |
+| --- | --- | --- |
+| **`routes/games.routes.ts`** | Mapowanie metod HTTP i URL na middleware oraz kontroler. | Nie zawiera logiki ani odwołań do danych. |
+| **`middlewares/*.ts`** | Walidacja wejścia (`validateId`, `validateGame`), logowanie, autoryzacja. | Nie zapisuje ani nie modyfikuje danych w bazie. |
+| **`controllers/games.controller.ts`** | Obsługa `req` / `res`, kody statusu HTTP (`200`, `201`, `400`, `404`, `500`). | Nie zna struktury pliku JSON ani zapytań SQL. |
+| **`services/games.service.ts`** | Logika biznesowa (filtrowanie, reguły domenowe, generowanie `id`). | Nie importuje `express`, `Request` ani `Response`. |
+| **`repositories/games.repository.ts`** | Odczyt i zapis danych (`readJSON` / `writeJSON` lub baza danych). | Nie zna HTTP ani reguł biznesowych. |
 
+---
 
+## Zadania końcowe na utrwalenie architektury CSR
 
-
-
-
-
-
-
-
+1. **Przetestuj cały plik `requests/games-requests.http`:** po refaktoryzacji wszystkie dotychczasowe zapytania (`GET`, `GET ?year&platform`, `GET /:id`, `POST`, `PUT`, `PATCH`, `DELETE`, a także przypadki błędów `400` i `404`) powinny działać bez żadnej zmiany po stronie klienta.
+2. **Dodaj regułę biznesową w `Service`:** rozbuduj `createGame` w `src/services/games.service.ts` tak, aby nie pozwalał dodać drugiej gry o dokładnie takim samym tytule (bez rozróżniania wielkości liter). Zwróć w kontrolerze kod **`409 Conflict`**. Zauważ, jak łatwo było wskazać właściwą warstwę dla tej zasady!
+3. **Wyzwanie – centralny middleware obsługi błędów:** zamiast powtarzać blok `try/catch` w każdej z 6 metod kontrolera, utwórz w `src/middlewares/errorHandler.ts` 4-argumentowy middleware `(err, req, res, next)` i podepnij go na samym końcu `src/app.ts`.

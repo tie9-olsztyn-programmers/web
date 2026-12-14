@@ -1,164 +1,193 @@
 ---
-title: MiddleWare
+title: Middleware
+description: Czym jest middleware w Express.js i TypeScript – kolejność wykonywania, funkcja next(), typy NextFunction, middleware globalny i ścieżkowy oraz parsowanie JSON przez express.json().
 ---
 
-# Co to jest MiddleWare?
+# Co to jest middleware?
 
 ## Definicja
+
 :::info Middleware
-To po prostu funkcja pośrednicząc:
-- czyli kawałek kodu, który przechwytuje każde żądanie (`request`)
-- zanim trafi ono do właściwego endpointu (`app.get`, `app.post` itd.),
-- lub przechwytuje odpowiedź (response) zanim opuści serwer.
+**Middleware** to funkcja pośrednicząca, która uruchamia się w trakcie przetwarzania żądania HTTP:
+- przechwytuje przychodzące żądanie (`req`), zanim trafi ono do docelowego endpointu (`app.get`, `app.post` itd.),
+- ma dostęp do obiektów `req` i `res`, może je odczytywać, modyfikować lub zakończyć odpowiedź wcześniej,
+- przekazuje sterowanie do kolejnego etapu w łańcuchu za pomocą funkcji `next()`.
 
-Możesz o nim myśleć jako o filtrze lub etapie po drodze między klientem a serwerem.
-
+Możesz o nim myśleć jak o kolejnym punkcie kontrolnym lub filtrze po drodze między klientem a właściwą logiką serwera.
 :::
 
+```text
+Klient ──► [ Middleware 1 ] ──next()──► [ Middleware 2 ] ──next()──► [ Endpoint (app.get/post) ] ──► Odpowiedź (res)
+                 │                             │
+                 └── bez next():               └── np. 401 Unauthorized (zatrzymanie żądania)
+                     żądanie „wisi”                i wcześniejsze odesłanie odpowiedzi
+```
+
+---
 
 ## Metafory
+
 :::tip Middleware jako filtry w kawiarni
-Middleware działa jak filtry przy parzeniu kawy:
-- gorąca woda (request) przechodzi przez filtr po filtrze (kolejne middleware’y),
-- każdy coś zmienia (np. odfiltrowuje fusy, dodaje aromat, mleko, cukier),
-- efekt końcowy to gotowy napój (response).
+Middleware działa jak kolejne etapy parzenia kawy:
+- gorąca woda (**request**) przechodzi przez filtr po filtrze (**kolejne warstwy middleware**),
+- każdy etap coś sprawdza lub dodaje (np. odfiltrowuje fusy, dodaje aromat, mleko, cukier),
+- efekt końcowy to gotowy napój (**response**).
 
-Jeśli któryś filtr się zatka — kawa nie dotrze do kubka ☕
-(to jak brak next() → żądanie się zatrzymuje).
-
+Jeśli któryś filtr się zatka, kawa nigdy nie trafi do kubka ☕ – dokładnie tak dzieje się, gdy zapomnisz wywołać `next()` lub wysłać odpowiedzi.
 :::
 
-:::tip 🧳 Middleware — metafora lotniska
-Wyobraź sobie, że:
-- **żądanie (request)** to pasażer, który chce dostać się do samolotu ✈️
-- Zanim jednak tam trafi, musi przejść przez kilka **kontroli** — to właśnie *middleware’y* w Expressie.
+:::tip Middleware – metafora lotniska
+Wyobraź sobie, że **żądanie (`req`)** to pasażer, który chce wejść na pokład samolotu ✈️ (docelowy endpoint). Zanim tam dotrze, musi przejść przez kilka **bramek kontrolnych** – to właśnie warstwy *middleware* w Expressie.
 
-Każdy middleware:
-- może coś **sprawdzić** (np. czy masz paszport → autoryzacja),
-- może coś **dodać** (np. dane z JSON-a → `req.body`),
-- może **zatrzymać Cię** (np. błąd 401),
-- albo przepuścić dalej (`next()`).
+Każda bramka:
+- może coś **sprawdzić** (np. paszport i bilet → autoryzacja),
+- może coś **dodać** (np. naklejkę na bagaż → sparsowanie JSON-a do `req.body`),
+- może **zatrzymać pasażera** (np. odesłać błąd `401 Unauthorized`),
+- albo **przepuścić go dalej** (`next()`).
 
-Jeśli middleware nie wywoła `next()`:
-- pasażer zostaje zatrzymany i
-- nie dociera do samolotu.
-
+Jeśli kontroler nie przepuści pasażera (`next()`), ale też nie każe mu odejść (`res.send()`), pasażer utknie przy bramce na zawsze.
 :::
 
-## Syntaktyka Middleware`a
-Wzór funkcji Middleware:
+---
+
+## Składnia funkcji middleware w TypeScript
+
+Każdy standardowy middleware przyjmuje **trzy argumenty**: `req`, `res` oraz `next`. Ponieważ w `tsconfig.json` mamy włączony tryb `"strict": true`, importujemy z Expressa również typ **`NextFunction`**:
+
+```ts
+import { Request, Response, NextFunction } from "express";
+
+const myMiddleware = (req: Request, res: Response, next: NextFunction) => {
+  // 1. Wykonaj operację na żądaniu lub odpowiedzi (np. logowanie, walidacja)
+
+  // 2. Zdecyduj: ALBO wyślij odpowiedź, ALBO przekaż sterowanie dalej
+  next();
+};
 ```
-(req, res, next) => {
-// coś robimy z żądaniem lub odpowiedzią
-next(); // przekazuje sterowanie do kolejnego middleware’a lub endpointu
-}
 
-```
+:::warning Złota zasada middleware
+Każdy middleware **musi** zakończyć swoje działanie na jeden z dwóch sposobów:
+1. wywołać **`next()`**, aby przekazać żądanie do kolejnego middleware lub endpointu, **albo**
+2. zakończyć cykl odpowiedzią (np. `return res.status(401).json({ error: "Brak dostępu" })`).
 
+Jeśli nie zrobisz ani jednego, ani drugiego – połączenie zawiśnie, a klient będzie czekał na odpowiedź w nieskończoność.
+:::
 
-## Przykład
+---
 
-### Middleware dla zapytania pod dowolną ścieżką
+## Praktyczne przykłady w `src/app.ts`
+
+### 1. Middleware globalny (dla wszystkich ścieżek)
 
 :::tip `app.use()`
-- dodaje middleware,
-- bez dookreślenia ścieżki działa dla wszystkich zapytań.
-
+Metoda **`app.use()`** rejestruje funkcję middleware w aplikacji Express:
+- wywołana **bez ścieżki** (`app.use(fn)`) uruchamia się dla **każdego** żądania niezależnie od metody HTTP (`GET`, `POST`, `DELETE`...) i adresu URL,
+- wywołana **ze ścieżką** (`app.use("/house", fn)`) uruchamia się wyłącznie dla adresów zaczynających się od tej ścieżki.
 :::
 
+Dodajmy w pliku `src/app.ts` prosty logger, który wypisze w terminalu każde przychodzące żądanie:
 
-Do naszego pliku `app.ts` dopiszemy pierwszy middleware:
 ```ts
-//...
+import express, { Request, Response, NextFunction } from "express";
+
 const app = express();
+const PORT = 3000;
 
-// TO JEST MIDDLEWARE !!!
-app.use((req, res, next) => {
-    console.log(`${req.method} ${req.url}`);
-    next(); // przejdź dalej
+// Middleware globalny – uruchamia się dla KAŻDEGO żądania
+app.use((req: Request, res: Response, next: NextFunction) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  next(); // przejdź do kolejnego middleware lub trasy
 });
-//...
-
 ```
 
-### Middleware tylko dla ścieżek `/house`
-Do naszego pliku `app.ts` dopiszemy drugi middleware:
-```ts
-//...
-const app = express();
-//..
+### 2. Middleware ograniczony do ścieżki `/house`
 
+Dopiszmy drugi middleware, który zadziała wyłącznie dla ścieżki `/house` oraz wszystkich jej podścieżek (np. `/house/room`, `/house/kitchen`):
+
+```ts
 // Middleware aktywny TYLKO dla ścieżek zaczynających się od /house
-app.use("/house", (req, res, next) => {
-    console.log("Middleware uruchomiony dla /house");
-    next(); // przepuść dalej do właściwego endpointu
+app.use("/house", (req: Request, res: Response, next: NextFunction) => {
+  console.log("Middleware uruchomiony dla /house");
+  next(); // przepuść dalej do właściwego endpointu
 });
 
-
-// Dopiszemy kilka ścieżek
-// 🔹 przykładowe endpointy
-app.get("/house", (req, res) => {
-    res.send("Witaj w domu!");
+// Przykładowe endpointy testowe
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
 });
 
-app.get("/house/room", (req, res) => {
-    res.send("To jest pokój w domu 🛏️");
+app.get("/house", (req: Request, res: Response) => {
+  res.send("Witaj w domu!");
 });
 
-app.get("/garden", (req, res) => {
-    res.send("Tu nie działa middleware 🪴");
+app.get("/house/room", (req: Request, res: Response) => {
+  res.send("To jest pokój w domu 🛏️");
 });
-//...
 
+app.get("/garden", (req: Request, res: Response) => {
+  res.send("Tu nie działa middleware dla /house 🪴");
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
 ```
 
-Dopiszymy do naszego klienta `.http` kilka testowych zapytań
-```http request
-@baseUrl = http://localhost:3000/
+### 3. Testowanie w pliku `.http`
 
-### pelne zapytanie
-GET http://localhost:3000
+Dodaj poniższe zapytania do pliku `requests/games-requests.http` i obserwuj logi w terminalu serwera po każdym wywołaniu:
+
+```http
+@baseUrl = http://localhost:3000
+
+### Pełne zapytanie
+GET http://localhost:3000/
 Accept: application/json
 
-### zapytanie skrócone
-GET {{baseUrl}}
+### Zapytanie skrócone ze zmienną
+GET {{baseUrl}}/
 Accept: application/json
 
-# NOWE ZAPYTANIA
-
-### zapytanie pod house
+### Zapytanie pod /house (uruchomi oba middleware)
 GET {{baseUrl}}/house
 Accept: application/json
 
-### zapytanie pod house
+### Zapytanie pod /house/room (również uruchomi oba middleware)
 GET {{baseUrl}}/house/room
 Accept: application/json
 
-### zapytanie pod garden bez middleware
-GET {{baseUrl}}/graden
+### Zapytanie pod /garden (uruchomi tylko middleware globalny)
+GET {{baseUrl}}/garden
 Accept: application/json
-
 ```
 
----
-Przywróćmy stan `app.ts` i `.http` do poprzedniego stanu.
-
-
----
-## `app.use(express.json())
-
-:::info Co robi  `app.use(express.json())`
-To middleware (czyli funkcja pośrednicząca), który mówi Expressowi:
-    „Jeśli klient wysyła dane w formacie JSON,
-        - odczytaj je,
-        - przetwórz i
-        - zapisz w `req.body` jako obiekt JavaScript.”
-
+:::warning Kolejność rejestracji ma kluczowe znaczenie!
+Express przetwarza funkcje middleware i endpointy **ściśle od góry do dołu**, w kolejności zapisania w kodzie. Jeśli umieścisz `app.use(...)` **pod** `app.get("/house", ...)`, to żądanie na `/house` zostanie obsłużone i zakończone przez `res.send()`, zanim Express w ogóle dotrze do tego middleware!
 :::
 
-Załóżmy, że klient wysyła żądanie (`request`):
-```http request
-POST /games
+---
+
+### Porządki przed kolejnym krokiem
+
+Po przetestowaniu przykładów z `/house` i `/garden` usuń testowe ścieżki z `src/app.ts` i `requests/games-requests.http`, aby utrzymać projekt `RetroGamesDB` w czystości (globalny logger możesz zostawić – przyda się przy debugowaniu!).
+
+---
+
+## `app.use(express.json())`
+
+Domyślnie Express **nie parsuje** automatycznie ciała żądania (`req.body`) – bez odpowiedniego middleware wartość `req.body` będzie równa `undefined`.
+
+:::info Co robi `app.use(express.json())`?
+To wbudowany w Expressa middleware, który mówi serwerowi:
+*„Jeśli klient wysyła żądanie z nagłówkiem `Content-Type: application/json`, odczytaj surowe dane ze strumienia, zamień JSON na obiekt JavaScript i zapisz go w `req.body`.”*
+:::
+
+### Jak to działa krok po kroku?
+
+1. Klient wysyła żądanie `POST` z nagłówkiem `Content-Type: application/json` i ciałem JSON:
+
+```http
+POST http://localhost:3000/games
 Content-Type: application/json
 
 {
@@ -167,32 +196,61 @@ Content-Type: application/json
   "platform": "PC"
 }
 ```
-- Żądanie jest przechwytywane przez middleware `express.json()`.
-- Express:
-    - czyta surowe dane JSON z żądania,
-    - parsuje (konwertuje) je do obiektu JS,
-    - udostępnia je w `req.body`, więc możesz ich używać w kodzie.
-- czyli w kodzie możemy odczytać np. tytuł tego obiektu:
+
+2. Żądanie najpierw trafia do middleware `express.json()`.
+3. Express odczytuje surowe bajty ze strumienia `req`, wywołuje `JSON.parse()` i przypisuje wynikowy obiekt do `req.body`.
+4. Dopiero potem sterowanie trafia do naszego endpointu, gdzie możemy od razu korzystać z `req.body`:
+
 ```ts
-app.post("/games", (req, res) => {
-  console.log(req.body.title); // 👉 "Doom"
-  res.send(`Dodano grę: ${req.body.title}`);
+app.post("/games", (req: Request, res: Response) => {
+  console.log(req.body.title); // "Doom"
+  res.status(201).json({
+    message: `Dodano grę: ${req.body.title}`,
+    game: req.body,
+  });
 });
 ```
 
-Dodajmy ten middleware do naszego pliku `app.ts`
+### Dodajemy `express.json()` do `src/app.ts`
+
+Umieść `app.use(express.json())` **na samej górze** pliku `src/app.ts`, przed wszystkimi trasami:
+
 ```ts
-//...
+import express, { Request, Response } from "express";
 
 const app = express();
+const PORT = 3000;
 
+// Wbudowany middleware parsujący JSON z ciała żądania do req.body
 app.use(express.json());
 
-app.get("/", (req, res) => {
-    res.send("RetroGames APU. Use/games to see the games");
-})
-//...
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
 ```
 
+---
 
+## Rodzaje middleware w Express.js (ściągawka)
 
+W kolejnych lekcjach spotkasz się z kilkoma kategoriami middleware:
+
+| Rodzaj middleware | Przykład | Zastosowanie |
+| --- | --- | --- |
+| **Wbudowany (*Built-in*)** | `express.json()`, `express.static("public")` | Parsowanie JSON, serwowanie plików statycznych (CSS, obrazy). |
+| **Aplikacyjny (*Application-level*)** | `app.use((req, res, next) => ...)` | Logowanie żądań, autoryzacja, dodawanie własnych danych do `req`. |
+| **Routera (*Router-level*)** | `gamesRouter.use(...)` | Middleware działający wyłącznie dla tras w jednym routerze. |
+| **Zewnętrzny (*Third-party*)** | `cors`, `helmet`, `morgan` | Gotowe pakiety z `npm` (nagłówki bezpieczeństwa, CORS, zaawansowane logi). |
+| **Obsługi błędów (*Error-handling*)** | `(err, req, res, next) => ...` | Specjalny middleware z **4 parametrami** – przechwytuje błędy z całej aplikacji. |
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Symulacja „zatkanego filtra”:** usuń na chwilę `next()` z middleware dla `/house` i wyślij zapytanie `GET http://localhost:3000/house` w HTTP Client. Zobacz, co stanie się z żądaniem.
+2. **Bramka na lotnisku (zatrzymanie żądania):** zmień middleware dla `/house` tak, aby sprawdzał nagłówek `req.headers["x-api-key"]`. Jeśli jest inny niż `"tajny-klucz"`, zwróć od razu `res.status(401).json({ error: "Brak klucza dostępu!" })` bez wywoływania `next()`. Przetestuj oba przypadki w pliku `.http`.
+3. **Sprawdź kolejność:** przenieś `app.use(express.json())` *poniżej* trasy `app.post("/games", ...)` i sprawdź, jaką wartość przyjmie `req.body`.

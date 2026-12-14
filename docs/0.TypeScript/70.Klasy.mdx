@@ -6,52 +6,65 @@ title: Klasy w TypeScript
 
 :::note Po co nam klasy w TypeScript?
 Problem, który klasy rozwiązują:
-- Mamy kilka rzeczy tego samego typu (np. wiele potworów, książek, uczniów) i chcemy:
-    - trzymać ich dane w jednym „opakowaniu”,
-    - mieć funkcje, które logicznie do nich należą.
-- Ułatwiają:
-    - organizację kodu,
-    - reużywalność,
-    - modelowanie rzeczywistych bytów (np. klasa Samochod z właściwościami jak `marka` i metodami jak `jedz()`).
-
+- Mamy wiele obiektów tego samego typu (np. potwory, książki, uczniów, pojazdy) i chcemy:
+  - trzymać ich dane w jednym spójnym „opakowaniu”,
+  - mieć funkcje (metody), które logicznie na tych danych operują.
+- Klasy ułatwiają:
+  - organizację kodu,
+  - wielokrotne wykorzystanie logiki,
+  - modelowanie rzeczywistych bytów (np. klasa `Samochod` z właściwościami takimi jak `marka` i metodami takimi jak `jedz()`).
 :::
 
-## Podstawowa struktura klasy
+## 1. Podstawowa struktura klasy
+
+Klasa to **szablon (przepis)**, na podstawie którego tworzymy konkretne obiekty (**instancje**).
+
 ```ts
 class Osoba {
   // Właściwości (pola klasy)
   imie: string;
   wiek: number;
 
-  // Konstruktor (wywoływany przy tworzeniu instancji)
+  // Konstruktor (wywoływany automatycznie przy tworzeniu instancji przez `new`)
   constructor(imie: string, wiek: number) {
     this.imie = imie;
     this.wiek = wiek;
   }
 
-  // Metoda (funkcja wewnątrz klasy)
-  przedstawSie() {
+  // Metoda (funkcja należąca do klasy)
+  przedstawSie(): string {
     return `Cześć, mam na imię ${this.imie} i mam ${this.wiek} lat.`;
   }
 }
 
 // Tworzenie instancji (obiektu)
 const osoba1 = new Osoba("Jan", 30);
-console.log(osoba1.przedstawSie());  // Wyjście: "Cześć, mam na imię Jan i mam 30 lat."
+console.log(osoba1.przedstawSie()); // "Cześć, mam na imię Jan i mam 30 lat."
 ```
 
-## Hermetyzacja - modyfikatory dostępu
-TypeScript dodaje modyfikatory, których nie ma w czystym JavaScript:
-- `public`: dostępne wszędzie (**domyślne**).
-- `private`: dostępne **tylko wewnątrz** klasy.
-- `protected`: dostępne **wewnątrz** klasy i klas **dziedziczących**.
+:::tip Co oznacza `this`?
+Słowo kluczowe `this` wskazuje na **konkretny obiekt**, na którym w danej chwili wywołujemy konstruktor lub metodę (w przykładzie wyżej — na `osoba1`).
+:::
+
+## 2. Hermetyzacja – modyfikatory dostępu
+
+Hermetyzacja polega na ukrywaniu wewnętrznego stanu obiektu i udostępnianiu tylko bezpiecznego sposobu jego modyfikacji.
+
+TypeScript udostępnia trzy modyfikatory dostępu:
+
+| Modyfikator | Wewnątrz klasy | W klasie dziedziczącej | Poza klasą |
+| :--- | :---: | :---: | :---: |
+| `public` *(domyślny)* | Tak | Tak | Tak |
+| `protected` | Tak | Tak | Nie |
+| `private` | Tak | Nie | Nie |
 
 ### Przykład z pojazdem
+
 ```ts
 class Pojazd {
   public marka: string;      // Dostępna wszędzie
-  private predkosc: number;  // Tylko wewnątrz klasy
-  protected typ: string;     // W klasie i dziedziczących
+  private predkosc: number;  // Dostępna tylko wewnątrz klasy Pojazd
+  protected typ: string;     // Dostępna w klasie Pojazd oraz w klasach dziedziczących
 
   constructor(marka: string, predkosc: number, typ: string) {
     this.marka = marka;
@@ -59,67 +72,148 @@ class Pojazd {
     this.typ = typ;
   }
 
-  public jedz() {
-    console.log(`Jadę z prędkością ${this.predkosc} km/h.`);
+  public jedz(): void {
+    console.log(`${this.marka} jedzie z prędkością ${this.predkosc} km/h.`);
   }
 }
 
 const auto = new Pojazd("Toyota", 120, "osobowy");
-console.log(auto.marka);     // OK: "Toyota"
-// console.log(auto.predkosc);  // Błąd: private, niedostępne poza klasą
+console.log(auto.marka);    // OK: "Toyota"
+// console.log(auto.predkosc); // Błąd kompilacji: Property 'predkosc' is private
+// console.log(auto.typ);      // Błąd kompilacji: Property 'typ' is protected
 auto.jedz();
 ```
 
-### Przykład z graczem
+### Skrócony zapis w konstruktorze (*parameter properties*)
+
+W TypeScript nie trzeba osobno deklarować pól i przepisywać ich w konstruktorze. Wystarczy dodać modyfikator dostępu (`public`, `private`, `protected` lub `readonly`) bezpośrednio przy parametrach konstruktora — TypeScript sam utworzy pola i przypisze wartości.
+
 ```ts
-class Gamer {
+class Gracz {
   constructor(
-    public nickname: string,
-    private xp: number = 0
+    public nick: string,
+    private xp: number = 0 // Wartość domyślna: 0
   ) {}
 
-  gainXp(amount: number): void {
-    this.xp += amount;
+  // Kontrolowana zmiana prywatnego pola (sens hermetyzacji)
+  zdobadzXp(ilosc: number): void {
+    if (ilosc <= 0) {
+      console.log("Liczba punktów XP musi być dodatnia.");
+      return;
+    }
+    this.xp += ilosc;
   }
 
-  getInfo(): string {
-    return `${this.nickname} has ${this.xp} XP`;
+  pobierzInfo(): string {
+    return `${this.nick} ma ${this.xp} XP`;
   }
 }
 
-const g = new Gamer("RetroHero");
-g.gainXp(50);
-// g.xp = 9999; //błąd: Property 'xp' is private
-console.log(g.getInfo()); // RetroHero has 50 XP
+const gracz = new Gracz("RetroHero");
+gracz.zdobadzXp(50);
+gracz.zdobadzXp(-100); // Zostanie odrzucone przez walidację
+// gracz.xp = 9999;    // Błąd: Property 'xp' is private
+console.log(gracz.pobierzInfo()); // "RetroHero ma 50 XP"
 ```
 
-### Właściwość tylko do odczytu - przykład z książką
+:::info `private` w TypeScript a `#pole` w JavaScript
+Modyfikator `private` jest sprawdzany **tylko podczas kompilacji** TypeScript (w wynikowym JavaScript znika). Jeśli potrzebujesz twardej prywatności również w czasie działania programu (*runtime*), możesz użyć natywnej składni JavaScript z `#` (np. `#xp: number`).
+:::
+
+### Właściwość tylko do odczytu (`readonly`)
+
+Modyfikator `readonly` pozwala ustawić wartość pola **tylko raz** — przy deklaracji albo w konstruktorze. Późniejsza zmiana jest zabroniona.
+
 ```ts
 class Ksiazka {
-  readonly tytul: string;
+  constructor(
+    public readonly tytul: string,
+    public readonly autor: string
+  ) {}
+}
 
-  constructor(tytul: string) {
-    this.tytul = tytul;
+const ksiazka = new Ksiazka("Wiedźmin", "Andrzej Sapkowski");
+console.log(ksiazka.tytul); // OK: "Wiedźmin"
+// ksiazka.tytul = "Inny";  // Błąd: Cannot assign to 'tytul' because it is a read-only property
+```
+
+## 3. Gettery i settery (`get` / `set`)
+
+Gdy chcemy czytać lub zmieniać prywatne pole tak, jak zwykłą właściwość, ale z zachowaniem kontroli (walidacji), używamy akcesorów `get` i `set`.
+
+```ts
+class Termostat {
+  private _temperatura: number = 20;
+
+  get temperatura(): number {
+    return this._temperatura;
+  }
+
+  set temperatura(nowaWartosc: number) {
+    if (nowaWartosc < 10 || nowaWartosc > 30) {
+      console.log("Temperatura musi mieścić się w zakresie 10–30°C.");
+      return;
+    }
+    this._temperatura = nowaWartosc;
   }
 }
 
-const ksiazka = new Ksiazka("Harry Potter");
-// ksiazka.tytul = "Inny";  // Błąd: readonly
+const termostat = new Termostat();
+termostat.temperatura = 24;  // Wywołuje setter – OK
+termostat.temperatura = 50;  // Wywołuje setter – odrzucone
+console.log(termostat.temperatura); // Wywołuje getter -> 24
 ```
 
+## 4. Dziedziczenie (`extends` i `super`)
 
-## Klasa abstrakcyjna
+Dziedziczenie pozwala utworzyć nową klasę na bazie istniejącej. Klasa potomna przejmuje pola i metody `public` oraz `protected` klasy bazowej, może dodawać własne oraz **nadpisywać** istniejące zachowanie (`override`).
 
-:::info `abstract`
-- klasa, której nie można instancjonować bezpośrednio.
-- służy jako baza do dziedziczenia.
-- może mieć metody abstrakcyjne (bez implementacji).
+```ts
+class Samochod extends Pojazd {
+  constructor(
+    marka: string,
+    predkosc: number,
+    private liczbaDrzwi: number
+  ) {
+    // Wywołanie konstruktora klasy bazowej (Pojazd) – obowiązkowe przed użyciem `this`
+    super(marka, predkosc, "osobowy");
+  }
 
+  public opis(): string {
+    // `this.typ` jest dostępne, bo w klasie Pojazd ma modyfikator `protected`
+    // `this.predkosc` jest niedostępne, bo jest `private`
+    return `${this.marka} (typ: ${this.typ}, drzwi: ${this.liczbaDrzwi})`;
+  }
+
+  // Nadpisanie metody z klasy bazowej
+  public override jedz(): void {
+    super.jedz(); // Możemy wywołać pierwotną wersję metody
+    console.log(`Samochód ${this.marka} ruszył w trasę.`);
+  }
+}
+
+const sedan = new Samochod("Mazda", 110, 4);
+console.log(sedan.opis()); // "Mazda (typ: osobowy, drzwi: 4)"
+sedan.jedz();
+```
+
+## 5. Klasa abstrakcyjna (`abstract`)
+
+:::info Czym jest klasa abstrakcyjna?
+- Nie można utworzyć jej instancji bezpośrednio (`new Figura()` zakończy się błędem).
+- Służy wyłącznie jako wspólna baza do dziedziczenia.
+- Może zawierać **metody abstrakcyjne** (tylko sygnatura — każda klasa potomna *musi* je zaimplementować) oraz **zwykłe metody** z gotową implementacją.
 :::
 
 ```ts
 abstract class Figura {
-  abstract obliczPole(): number;  // Musi być zaimplementowana w klasie dziedziczącej
+  // Metoda abstrakcyjna – brak ciała, obowiązkowa w klasach dziedziczących
+  abstract obliczPole(): number;
+
+  // Zwykła metoda – wspólna dla wszystkich figur
+  wypiszPole(): void {
+    console.log(`Pole figury wynosi: ${this.obliczPole().toFixed(2)}`);
+  }
 }
 
 class Kolo extends Figura {
@@ -132,18 +226,90 @@ class Kolo extends Figura {
   }
 }
 
-const kolo = new Kolo(5);
-console.log(kolo.obliczPole());  // ≈78.54
-// const figura = new Figura();  // Błąd: abstrakcyjna
+class Prostokat extends Figura {
+  constructor(private a: number, private b: number) {
+    super();
+  }
+
+  obliczPole(): number {
+    return this.a * this.b;
+  }
+}
+
+// Polimorfizm – różne klasy traktowane wspólnie jako typ bazowy `Figura`
+const figury: Figura[] = [new Kolo(5), new Prostokat(4, 6)];
+
+for (const figura of figury) {
+  figura.wypiszPole();
+}
+// Pole figury wynosi: 78.54
+// Pole figury wynosi: 24.00
+
+// const f = new Figura(); // Błąd: Cannot create an instance of an abstract class
 ```
 
+## 6. Interfejsy i `implements`
 
+Klasa może dziedziczyć tylko po **jednej** klasie (`extends`), ale może implementować **wiele interfejsów** (`implements`). Interfejs określa **kontrakt** — jakie pola i metody klasa musi posiadać, bez narzucania sposobu ich wykonania.
 
+```ts
+interface DoWydruku {
+  drukuj(): void;
+}
 
+class Faktura implements DoWydruku {
+  constructor(
+    public readonly numer: string,
+    public kwota: number
+  ) {}
 
+  drukuj(): void {
+    console.log(`Faktura ${this.numer} na kwotę ${this.kwota} zł`);
+  }
+}
 
+const faktura = new Faktura("FV/2026/01", 250);
+faktura.drukuj();
+```
 
+### Porównanie: `class` vs `abstract class` vs `interface`
 
+| Cecha | `class` | `abstract class` | `interface` |
+| :--- | :---: | :---: | :---: |
+| Można utworzyć obiekt (`new`) | Tak | Nie | Nie |
+| Może mieć gotowe metody i pola | Tak | Tak | Nie (tylko opis typu) |
+| Może wymuszać implementację metod | Nie | Tak (`abstract`) | Tak |
+| Ile można użyć w jednej klasie | 1 (`extends`) | 1 (`extends`) | Wiele (`implements`) |
 
+## 7. Pola i metody statyczne (`static`)
 
+Elementy oznaczone jako `static` należą do **samej klasy**, a nie do konkretnych obiektów. Wywołujemy je przez nazwę klasy, bez użycia `new`.
 
+```ts
+class Uzytkownik {
+  private static licznik: number = 0;
+
+  constructor(public login: string) {
+    Uzytkownik.licznik++;
+  }
+
+  static pobierzLiczbeUzytkownikow(): number {
+    return Uzytkownik.licznik;
+  }
+}
+
+const u1 = new Uzytkownik("anna");
+const u2 = new Uzytkownik("marek");
+console.log(Uzytkownik.pobierzLiczbeUzytkownikow()); // 2
+```
+
+---
+
+## Zadania do samodzielnego wykonania
+
+1. **Konto bankowe (hermetyzacja + walidacja):**
+   Utwórz klasę `KontoBankowe` z publicznym polem `readonly wlasciciel: string` oraz prywatnym polem `saldo: number` (domyślnie `0`). Dodaj metody `wplac(kwota: number)`, `wyplac(kwota: number)` (nie pozwalaj na wypłatę większą niż saldo ani na kwoty niedodatnie) oraz getter `saldo`.
+2. **Dziedziczenie (`extends` + `super`):**
+   Utwórz klasę bazową `Pracownik` (`imie`, `protected stawkaGodzinowa`) z metodą `obliczWyplate(godziny: number): number`. Następnie utwórz klasę `Programista extends Pracownik`, która dodatkowo przyjmuje `premia: number` i nadpisuje `obliczWyplate()`, doliczając premię do wyniku z `super.obliczWyplate(godziny)`.
+3. **Klasa abstrakcyjna + interfejs:**
+   Stwórz abstrakcyjną klasę `Powiadomienie` z abstrakcyjną metodą `wyslij(tresc: string): void` oraz dwie klasy dziedziczące: `EmailPowiadomienie` i `SmsPowiadomienie`. Umieść obiekty obu klas w jednej tablicy typu `Powiadomienie[]` i wyślij tą samą pętlą wiadomość `"Spotkanie o 10:00"`.

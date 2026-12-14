@@ -1,37 +1,104 @@
 ---
 title: Dodajemy dane
-----
+description: Definiowanie modelu danych Game w TypeScript (src/models/game.ts) oraz przygotowanie początkowej listy gier w pamięci serwera (src/data/gamesData.ts).
+---
 
 # Dodajemy dane
 
-## Struktura danych
-`game.ts`
+Mamy już strukturę katalogów, działający serwer Express i skonfigurowany middleware `express.json()`. Czas wypełnić dwa kolejne pliki naszego projektu **RetroGamesDB**:
+- **`src/models/game.ts`** – opis struktury pojedynczej gry (kontrakt typów),
+- **`src/data/gamesData.ts`** – startowa baza gier przechowywana w pamięci RAM.
+
+```text
+retro-games-db/
+└── src/
+    ├── app.ts
+    ├── models/
+    │   └── game.ts        ◀── tworzymy teraz
+    ├── data/
+    │   └── gamesData.ts   ◀── tworzymy teraz
+    └── routes/
+        └── games.ts       (kolejna lekcja)
+```
+
+---
+
+## 1. Struktura danych – `src/models/game.ts`
+
+Zaczynamy od zdefiniowania interfejsu TypeScript, który dokładnie opisuje, jakie pola i jakich typów musi posiadać każda gra w naszym API:
+
 ```ts
 export interface Game {
-    id: number;
-    title: string;
-    year: number;
-    platform: string;
-    genre: string;
+  id: number;
+  title: string;
+  year: number;
+  platform: string;
+  genre: string;
 }
-
 ```
 
-## Lista gier
-`gamesData.ts`
+### Dlaczego osobny interfejs `Game` jest tak przydatny?
+- **Podpowiadanie składni (*autocomplete*):** WebStorm od razu podpowiada nazwy pól (`game.title`, `game.year`) w każdym pliku projektu.
+- **Wykrywanie błędów przed uruchomieniem:** jeśli pomylisz nazwę pola (np. `titl`) albo wpiszesz rok jako tekst (`"1985"` zamiast `1985`), TypeScript natychmiast podkreśli błąd.
+- **Jedno źródło prawdy:** ten sam interfejs posłuży nam w danych startowych, w trasach `routes/games.ts`, a w przyszłości również przy komunikacji z prawdziwą bazą danych.
+
+:::tip Przydatny skrót na przyszłość: `Omit<Game, "id">`
+Gdy w kolejnych lekcjach będziemy dodawać nową grę przez `POST /games`, klient przyśle wszystkie pola **oprócz `id`** (bo numer `id` nadaje serwer). W TypeScript nie trzeba wtedy kopiować całego interfejsu – wystarczy typ narzędziowy `Omit<Game, "id">`.
+:::
+
+---
+
+## 2. Lista gier – `src/data/gamesData.ts`
+
+Teraz utwórzmy tablicę z początkowym zestawem klasycznych gier, korzystając z naszego interfejsu `Game`:
+
 ```ts
-import { Game } from "../models/game";
+import type { Game } from "../models/game";
 
-export let games: Game[] = [
-    { id: 1, title: "Super Mario Bros.", year: 1985, platform: "NES", genre: "Platform" },
-    { id: 2, title: "Pong", year: 1972, platform: "Arcade",  genre: "Sport" },
-    { id: 3, title: "Boulder Dash", year: 1984, platform: "Atari 800XL", genre: "Action" },
-    { id: 4, title: "River Raid", year: 1982, platform: "Atari 800XL", genre: "Shooter"},
-    { id: 5, title: "Asteroids", year: 1979, platform: "Arcade", genre: "Shooter"},
-    { id: 6, title: "Space Invaders", year: 1978, platform: "Arcade", genre: "Shooter"},
-    { id: 7, title: "Sabre Wulf", year: 1984, platform: "ZX Spectrum",genre: "Adventure"},
-    { id: 8, title: "Impossible Mission", year: 1984, platform: "Commodore 64", genre: "Adventure"},
-]
+export const games: Game[] = [
+  { id: 1, title: "Super Mario Bros.", year: 1985, platform: "NES", genre: "Platform" },
+  { id: 2, title: "Pong", year: 1972, platform: "Arcade", genre: "Sport" },
+  { id: 3, title: "Boulder Dash", year: 1984, platform: "Atari 800XL", genre: "Action" },
+  { id: 4, title: "River Raid", year: 1982, platform: "Atari 800XL", genre: "Shooter" },
+  { id: 5, title: "Asteroids", year: 1979, platform: "Arcade", genre: "Shooter" },
+  { id: 6, title: "Space Invaders", year: 1978, platform: "Arcade", genre: "Shooter" },
+  { id: 7, title: "Sabre Wulf", year: 1984, platform: "ZX Spectrum", genre: "Adventure" },
+  { id: 8, title: "Impossible Mission", year: 1984, platform: "Commodore 64", genre: "Adventure" },
+];
 ```
 
+### Dwie ważne rzeczy, o których warto wiedzieć
 
+:::warning Dlaczego `export const games`, a nie `export let games`?
+W modułach TypeScript / ES Modules **nie możesz nadpisać zmiennej zaimportowanej z innego pliku**. Nawet jeśli zapiszesz `export let games`, to próba wykonania w `routes/games.ts` operacji typu:
+
+```ts
+games = games.filter((g) => g.id !== id); // ❌ Błąd TS: Cannot assign to 'games' because it is an import!
+```
+
+zakończy się błędem kompilacji!
+
+Użycie **`export const games`** jasno sygnalizuje właściwy sposób pracy z tą tablicą: nie podmieniamy samej referencji zmiennej, lecz **modyfikujemy jej zawartość w miejscu** za pomocą metod takich jak:
+- `games.push(newGame)` – dodawanie nowej gry (`POST`),
+- `games.splice(index, 1)` – usuwanie gry pod konkretnym indeksem (`DELETE`),
+- `games[index] = updatedGame` – aktualizacja gry (`PUT` / `PATCH`).
+:::
+
+:::note Dane w pamięci RAM (*in-memory*)
+Tablica `games` żyje wyłącznie w **pamięci operacyjnej (RAM)** uruchomionego procesu Node.js. Oznacza to, że:
+- po każdym restarcie serwera (również automatycznym przez `nodemon` po zapisaniu pliku) wszystkie dodane lub usunięte gry znikną, a lista wróci do powyższych 8 pozycji,
+- na etapie nauki REST API to zaleta – masz zawsze czysty, powtarzalny zestaw danych testowych.
+
+Dzięki zasadzie *Separation of Concerns* w przyszłości łatwo podmienimy ten plik na prawdziwą bazę danych (np. SQLite, PostgreSQL lub MongoDB), nie zmieniając struktury samych endpointów.
+:::
+
+:::tip Co oznacza `import type`?
+Zapis `import type { Game } from "../models/game"` informuje kompilator TypeScript, że importujemy **wyłącznie typ**, który zniknie po kompilacji do JavaScriptu (interfejsy nie istnieją w uruchomionym JS). To dobra praktyka porządkująca importy.
+:::
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Przetestuj kontrolę typów TypeScript:** dopisz na końcu tablicy `games` własną ulubioną grę retro (`id: 9`), a następnie celowo wpisz rok jako tekst (`year: "1993"`) lub usuń pole `genre`. Zobacz, jak WebStorm natychmiast zgłosi błąd jeszcze przed uruchomieniem serwera, a potem popraw wpis.
+2. **Sprawdź kompilację:** uruchom w terminalu `npm run build` i zajrzyj do wygenerowanego folderu `dist/models/game.js` – zauważ, że interfejs `Game` całkowicie zniknął z wynikowego pliku JavaScript!

@@ -1,103 +1,180 @@
 ---
-title: Tworzymy projekt
+title: Tworzymy projekt RetroGamesDB
+description: Konfiguracja projektu Express.js + TypeScript, struktura katalogów zgodna z zasadą Separation of Concerns, skrypty npm oraz uruchomienie bazowego serwera API.
 ---
 
 # Tworzymy projekt RetroGamesDB
-## Instalacja podstawowych paczek
-```
-mkdir express_intro   // utworzy folder
-cd express_intro      // przechodzimy do folderu
-npm init -y           // tworzy package.json
-npm install express   // instalacja expressa
-npm i -D typescript ts-node nodemon @types/node @types/express // instalacja typescripta i potrzebnych paczek
-npx tsc --init        // tworzy plik tsconfig.json
-```
-Podmieniamy `tscondig.json` na
-```json
-{
-  "compilerOptions":
-    {
-      "target": "es2016",
-      "module": "commonjs",
-      "esModuleInterop": true,
-      "forceConsistentCasingInFileNames": true,
-      "strict": true,
-      "skipLibCheck": true,
-      "outDir": "dist",
-      "rootDir": "src"
-       },
-  "include": ["src"]
-}
-```
 
-## Struktura projektu
-### Tworzymy foldery
-Najważniejszy `src`, a wewnątrz niego:
-- `routes`
-- `models`
-- `data`
-
-
-Podczas budowania aplikacji **Express + TypeScript** porządkujemy kod w osobnych folderach,
-aby projekt był czytelny i łatwy w rozbudowie.
-
-| **Folder** | **Zawartość** | **Opis** |
-|-------------|----------------|-----------|
-| **`src/`** | główny plik aplikacji (`app.ts`), konfiguracja serwera, middleware | To punkt startowy aplikacji. Tutaj tworzymy serwer Express i łączymy wszystkie moduły. |
-| **`routes/`** | pliki z definicjami ścieżek API (np. `games.ts`) | Każdy plik opisuje zestaw endpointów — czyli adresów URL obsługiwanych przez nasz serwer. |
-| **`models/`** | definicje typów i interfejsów (np. `Game`, `User`) | Opisują strukturę danych, z którymi pracuje aplikacja. W przyszłości mogą zawierać też modele baz danych. |
-| **`data/`** | przykładowe dane w pamięci (np. `gamesData.ts`) | Tymczasowe źródło danych do testów przed połączeniem z prawdziwą bazą danych (np. MongoDB). |
+Przechodzimy od teorii REST API do praktyki. W tej lekcji utworzymy i skonfigurujemy szkielet projektu **RetroGamesDB**, uporządkujemy jego strukturę katalogów i uruchomimy pierwszy działający endpoint.
 
 ---
 
-**Dzięki temu:**
-- kod jest uporządkowany tematycznie,
-- łatwo dodać nowe moduły,
-- każdy plik ma jasno określoną odpowiedzialność (tzw. *separation of concerns*).
+## 1. Instalacja podstawowych paczek
 
-:::tip *Separation of Concerns*
-- Każda część programu powinna być odpowiedzialna tylko za jedno konkretne zadanie.
-- Przykłady:
-    - `routes/` – odpowiadają tylko za ścieżki HTTP (interfejs API),
-    - `controllers/` – odpowiadają za logikę przetwarzania danych,
-    - `models/` – definiują strukturę danych,
-    - `services/` – komunikują się z bazą danych lub innymi źródłami danych.
-:::
+Otwórz terminal i wykonaj poniższe polecenia:
 
-### Tworzymy pliki
-- `scr/app.ts`
-- `src/routes/games.ts`
-- `src/models/game.ts`
-- `src/data/gamesData.ts`
+```bash
+mkdir retro-games-db   # tworzy folder projektu
+cd retro-games-db      # przechodzi do utworzonego folderu
+npm init -y            # generuje plik package.json
+npm install express    # instaluje framework Express (zależność produkcyjna)
+npm i -D typescript ts-node nodemon @types/node @types/express # narzędzia deweloperskie i typy TS
+npx tsc --init         # generuje domyślny plik tsconfig.json
+```
 
-### Konfigurujemy skrypty w `package.json`
+### Konfiguracja `tsconfig.json`
+
+Zastąp całą wygenerowaną zawartość pliku **`tsconfig.json`** poniższym kodem:
+
 ```json
-"scripts": {
-  "start": "node dist/app.js",  //uruchamianie skompilowanej aplikacji
-  "build": "tsc",               // kompilacja typescripta
-  "dev": "nodemon src/app.ts",  // uruchamianie aplikacji w trybie dev
-  "clean": "rm -rf dist"        // usuwanie folderu dist
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": "dist",
+    "rootDir": "./src",
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
 }
 ```
 
-## Budujemy pierwszy Express + TypeScript
-Do pliku `src/app.ts` dodajemy:
-```ts
-import express from 'express';
+:::note Co robią najważniejsze opcje w `tsconfig.json`?
+- **`rootDir: "./src"`** – wskazuje katalog z plikami źródłowymi `.ts`.
+- **`outDir: "dist"`** – wskazuje katalog, do którego kompilator `tsc` zapisze wynikowe pliki `.js`.
+- **`strict: true`** – włącza rygorystyczne sprawdzanie typów (wyłapuje wiele błędów już na etapie pisania kodu).
+- **`module` / `moduleResolution: "NodeNext"`** – nowoczesny tryb rozwiązywania modułów dopasowany do aktualnych wersji Node.js.
+:::
 
-const app = express();
+---
 
-app.get("/", (req, res) => {
-    res.send("RetroGames APU. Use/games to see the games");
-})
+## 2. Struktura projektu
 
-app.listen(3000, () => console.log("" +
-    "Server is running on port 3000"));
+Podczas budowania aplikacji **Express + TypeScript** porządkujemy kod w osobnych katalogach, aby projekt był czytelny i łatwy w rozbudowie.
 
+### Tworzymy foldery i pliki
+
+Utwórz główny folder `src`, a w nim podfoldery `routes`, `models` oraz `data` wraz z pustymi plikami. Docelowa struktura projektu powinna wyglądać tak:
+
+```text
+retro-games-db/
+├── src/
+│   ├── app.ts            # punkt startowy aplikacji i konfiguracja serwera
+│   ├── routes/
+│   │   └── games.ts      # definicje endpointów dla zasobu /games
+│   ├── models/
+│   │   └── game.ts       # interfejsy i typy TypeScript (np. Game)
+│   └── data/
+│       └── gamesData.ts  # przykładowe dane gier przechowywane w pamięci
+├── dist/                 # generowany automatycznie po npm run build
+├── node_modules/
+├── package.json
+└── tsconfig.json
 ```
 
-Otwórz przeglądarlą i wpisz `localhost:3000`.
-Powinieneś zobaczyć napis `"RetroGames APU. Use/games to see the games"`
+### Rola poszczególnych katalogów
 
+| Folder | Zawartość | Opis |
+| --- | --- | --- |
+| **`src/`** | Główny plik aplikacji (`app.ts`), konfiguracja serwera, middleware | Punkt startowy aplikacji – tutaj tworzymy instancję Expressa i spinamy wszystkie moduły. |
+| **`routes/`** | Pliki z definicjami ścieżek API (np. `games.ts`) | Każdy plik opisuje zestaw endpointów (adresów URL i metod HTTP) dla konkretnego zasobu. |
+| **`models/`** | Definicje typów i interfejsów (np. `Game`, `User`) | Opisują strukturę danych, z którymi pracuje aplikacja. W przyszłości mogą tu trafić też schematy baz danych. |
+| **`data/`** | Przykładowe dane w pamięci (np. `gamesData.ts`) | Tymczasowe źródło danych do testów przed podłączeniem prawdziwej bazy danych (np. PostgreSQL lub MongoDB). |
 
+**Dzięki takiemu podziałowi:**
+- kod jest uporządkowany tematycznie,
+- łatwo dodać kolejne zasoby (np. `studios`, `platforms`, `reviews`),
+- każdy plik ma jedną, jasno określoną odpowiedzialność (zasada *Separation of Concerns*).
 
+:::tip *Separation of Concerns* (separacja odpowiedzialności)
+Każda część programu powinna odpowiadać wyłącznie za jedno konkretne zadanie:
+- **`routes/`** – odpowiadają tylko za ścieżki HTTP (interfejs API),
+- **`controllers/`** *(w większych projektach)* – odpowiadają za logikę przetwarzania żądań,
+- **`models/`** – definiują strukturę danych,
+- **`services/`** *(w większych projektach)* – odpowiadają za komunikację z bazą danych lub zewnętrznymi usługami.
+:::
+
+---
+
+## 3. Konfiguracja skryptów w `package.json`
+
+W pliku `package.json` zaktualizuj sekcję `"scripts"` (pamiętaj, że **format JSON nie dopuszcza komentarzy `//`**):
+
+```json
+{
+  "scripts": {
+    "dev": "nodemon --exec ts-node src/app.ts",
+    "build": "tsc",
+    "start": "node dist/app.js",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  }
+}
+```
+
+### Co robi każdy skrypt?
+
+| Polecenie | Co wykonuje? | Kiedy używać? |
+| --- | --- | --- |
+| `npm run dev` | Uruchamia `src/app.ts` przez `ts-node` i automatycznie restartuje serwer po zmianie pliku. | Podczas codziennej pracy nad kodem. |
+| `npm run build` | Kompiluje pliki `.ts` z `src/` do czystego JavaScriptu w folderze `dist/`. | Przed uruchomieniem produkcyjnym lub wdrożeniem. |
+| `npm start` | Uruchamia skompilowany plik `dist/app.js` bezpośrednio w Node.js (bez `ts-node`). | Po wykonaniu `npm run build` (tryb produkcyjny). |
+| `npm run clean` | Usuwa folder `dist/` (działa identycznie na Windows, macOS i Linux). | Gdy chcesz wyczyścić stare pliki po kompilacji. |
+
+:::warning Kolejność przy `npm start`
+Jeśli uruchomisz `npm start` zanim wykonasz `npm run build`, Node.js zgłosi błąd `Cannot find module '.../dist/app.js'`, ponieważ folder `dist/` jeszcze nie istnieje. Na co dzień podczas programowania korzystaj z **`npm run dev`**.
+:::
+
+:::tip Dobra praktyka: `.gitignore`
+Jeśli używasz Gita, utwórz w głównym katalogu projektu plik `.gitignore` i wpisz w nim:
+
+```text
+node_modules/
+dist/
+```
+
+Folderów z zależnościami oraz wygenerowanego kodu wynikowego nie wysyłamy do repozytorium.
+:::
+
+---
+
+## 4. Pierwszy serwer Express + TypeScript
+
+Do pliku **`src/app.ts`** dodaj poniższy kod:
+
+```ts
+import express, { Request, Response } from "express";
+
+const app = express();
+const PORT = 3000;
+
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
+```
+
+### Uruchomienie i test
+
+1. W terminalu wpisz:
+
+```bash
+npm run dev
+```
+
+2. Otwórz przeglądarkę i wejdź na adres **`http://localhost:3000`**.
+3. Powinieneś zobaczyć komunikat:
+
+```text
+RetroGames API. Use /games to see the games.
+```
+
+4. Przetestuj też ścieżkę **`http://localhost:3000/games`** – na razie Express odpowie `Cannot GET /games` ze statusem `404`, ponieważ jeszcze nie zdefiniowaliśmy tras w pliku `src/routes/games.ts`. Zajmiemy się tym w kolejnym kroku.

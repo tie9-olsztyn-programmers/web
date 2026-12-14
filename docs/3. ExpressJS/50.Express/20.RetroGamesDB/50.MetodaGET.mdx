@@ -1,215 +1,278 @@
 ---
 title: Metoda GET
+description: Obsługa żądań GET w Express.js i TypeScript – pobieranie kolekcji, parametry trasy (req.params), parametry zapytania do filtrowania (req.query) oraz porównanie z req.body.
 ---
 
-# Metoda GET
+# Metoda `GET`
 
-## Czym jest metoda GET w ExpressJS?
-- Metoda GET to sposób pobierania danych z serwera.
-- Gdy przeglądarka (lub klient HTTP) wysyła żądanie GET, mówi do serwera:
-    - „Hej, pokaż mi te dane, ale niczego nie zmieniaj po swojej stronie.
+## Czym jest metoda `GET` w Express.js?
 
-:::tip Metafora
-Wyobraź sobie, że ExpressJS to restauracja:🍽️
-- Klient przychodzi i pyta o menu:
-    - nie chce niczego zamawiać, tylko zobaczyć, co jest dostępne.
-    - to jest `GET`
-- Gdy klient składa zamówienie:
-    - czyli przesyła dane, np. imię, adres, zamówienie
-    - to jest `POST`.
-- Gdy usuwa rezerwację - to jest  `DELETE`.
-- Gdy aktualizuje zamówienie - to jest `PUT` lub `PATCH`.
+- Metoda **`GET`** służy wyłącznie do **pobierania (odczytu) danych** z serwera.
+- Wysyłając żądanie `GET`, klient komunikuje serwerowi: *„Pokaż mi te dane, ale niczego po swojej stronie nie zmieniaj”*.
+- Jest to metoda **bezpieczna** (*safe*) – wielokrotne wywołanie tego samego żądania `GET` nie modyfikuje stanu bazy danych.
 
-
+:::tip Metafora restauracji 🍽️
+Wyobraź sobie, że serwer Express.js to restauracja:
+- **`GET`** – klient przegląda menu: nie składa jeszcze zamówienia, chce tylko zobaczyć, co jest dostępne.
+- **`POST`** – klient składa nowe zamówienie (przesyła dane: jakie danie, na który stolik).
+- **`PUT` / `PATCH`** – klient zmienia złożone już zamówienie.
+- **`DELETE`** – klient odwołuje rezerwację lub anuluje zamówienie.
 :::
 
-## Endpoint `/games` z metodą `GET`
-### Pobieramy wszystkie gry
-Dopiszmy do naszego expressa endpoint `/games`:
-```ts
-//...
-app.get("/", (req:Request, res:Response) => {
-    res.send("RetroGames APU. Use/games to see the games");
-})
+---
 
-app.get("/games", (req: Request, res: Response) => {
-    res.json(games);
+## 1. Pobieranie wszystkich gier – `GET /games`
+
+Zaimportujmy naszą tablicę `games` z pliku `src/data/gamesData.ts` i dodajmy w `src/app.ts` pierwszy właściwy endpoint `/games`:
+
+```ts
+import express, { Request, Response } from "express";
+import { games } from "./data/gamesData";
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
 });
 
-app.listen...
+app.get("/games", (req: Request, res: Response) => {
+  res.json(games);
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
 ```
 
-Sformułujmy i wyślijmy zapytanie:
-```http request
-### zapytanie o gry
+Dodajmy zapytanie w pliku `requests/games-requests.http` i uruchommy je:
+
+```http
+@baseUrl = http://localhost:3000
+
+### Pobierz wszystkie gry
 GET {{baseUrl}}/games
 Accept: application/json
-
 ```
 
-### Pobieranie danych np. o jednej grze
-### `route parameter` - parametr trasy
-:::info *route parameter*
-Parametr trasy to
-- nazwany segment URL,
-- pozwala na dynamiczne przechwytywanie wartości z adresu żądania.
-- jest definiowany za pomocą dwukropka `:` przed nazwą parametru w ścieżce trasy,
-- przechwycona wartość trafia do obiektu `req.params` w funkcji obsługi żądania.
+Serwer powinien zwrócić status `200 OK` oraz tablicę wszystkich 8 gier w formacie JSON.
 
+---
+
+## 2. Pobieranie jednej gry – parametr trasy (*route parameter*)
+
+Aby pobrać konkretną grę (np. o `id` równym `3`), nie tworzymy osobnych tras `/games/1`, `/games/2`, `/games/3`. Zamiast tego definiujemy **dynamiczny parametr trasy**.
+
+:::info Parametr trasy (*route parameter*)
+- Nazwany, dynamiczny segment ścieżki URL.
+- Definiuje się go za pomocą **dwukropka `:`** przed nazwą parametru (np. `/games/:id`).
+- Express automatycznie wycina dopasowaną wartość z adresu URL i zapisuje ją w obiekcie **`req.params`** (np. dla `/games/3` mamy `req.params.id === "3"`).
 :::
 
+Dodajmy endpoint `GET /games/:id` w pliku `src/app.ts`:
 
 ```ts
 app.get("/games/:id", (req: Request, res: Response) => {
-    const game = games.find(g => g.id === Number(req.params.id));
-    if (!game) return res.status(404).json({ message: "Game not found" });
-    res.json(game);
+  const id = Number(req.params.id);
+
+  // Walidacja: jeśli klient wpisał np. /games/abc zamiast liczby
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ message: "Invalid game ID" });
+  }
+
+  const game = games.find((g) => g.id === id);
+
+  if (!game) {
+    return res.status(404).json({ message: "Game not found" });
+  }
+
+  res.json(game);
 });
 ```
-i zapytanie:
-```http request
-### pytamy o grę z indeksem 3
+
+Przetestujmy w pliku `.http` zarówno poprawny numer, jak i przypadki błędne:
+
+```http
+### Pobierz grę o ID równym 3 (Boulder Dash)
 GET {{baseUrl}}/games/3
+Accept: application/json
+
+### Test błędu 404 – brak gry o takim ID
+GET {{baseUrl}}/games/999
+Accept: application/json
+
+### Test błędu 400 – niepoprawny format ID
+GET {{baseUrl}}/games/abc
 Accept: application/json
 ```
 
+:::danger Ważne: `req.params` zawsze zawiera tekst (`string`)!
+Wszystko, co przychodzi w adresie URL, jest dla serwera tekstem. Dla adresu `/games/3`:
+- `req.params.id` ma wartość `"3"` (typ `string`),
+- `game.id` ma wartość `3` (typ `number`).
 
-:::danger Ważne
-Express wartość zapisuje w `req.params`
-- dzięki temu możesz dynamicznie reagować na różne adresy,
-- np. `/games/1` (`id=1`), `/games/2` (`id=2`), itd.
+Gdybyś porównał je bez konwersji (`g.id === req.params.id`), warunek `3 === "3"` zwróciłby **`false`** i serwer nigdy nie znalazłby gry! Dlatego zawsze konwertujemy parametr przez `Number(req.params.id)` (i sprawdzamy `Number.isNaN(id)`).
 
+Zwróć też uwagę, że `3` to pole **`id` obiektu**, a nie indeks tablicy (`games[3]` zwróciłoby grę o `id: 4`, czyli *River Raid*).
 :::
 
------
-***Dodatkowe przykłady dla `route parameter`***
-```ts
-app.get("/house/:name",(req: Request, res: Response) => {
-    console.log(`req.params.name: ${req.params.name}`)
-    res.send(req.params)
-})
+### Dodatkowe przykłady z wieloma parametrami trasy
 
-app.get("/house/:name/room/:number",(req: Request, res: Response) => {
-   const {name, number} = req.params;
-   console.log(`req.params: ${name}, ${number}`)
-   res.send(req.params)
-})
+Jedna ścieżka może zawierać więcej niż jeden parametr. Nazwy po dwukropku stają się kluczami w obiekcie `req.params`:
+
+```ts
+// Jeden parametr
+app.get("/house/:name", (req: Request, res: Response) => {
+  console.log(`req.params.name: ${req.params.name}`);
+  res.json(req.params);
+});
+
+// Dwa parametry (destrukturyzacja obiektu req.params)
+app.get("/house/:name/room/:number", (req: Request, res: Response) => {
+  const { name, number } = req.params;
+  console.log(`req.params: ${name}, ${number}`);
+  res.json(req.params); // { "name": "mojDomek", "number": "33" }
+});
 ```
 
-```http request
-### test route param
+```http
+### Test pojedynczego parametru trasy
 GET {{baseUrl}}/house/mojDomek
 Accept: application/json
 
-### test route param
+### Test dwóch parametrów trasy
 GET {{baseUrl}}/house/mojDomek/room/33
 Accept: application/json
 ```
 
-------
+*(Po przetestowaniu możesz usunąć trasy `/house/...` z `src/app.ts`, aby zachować porządek w projekcie.)*
 
-
-### Filtrowanie
-### `query parameter` - parametr zapytania
-
-:::info Co to są parametry zapytania (`query parameters`)
-- To dodatkowe informacje przekazywane w adresie URL po znaku `?`,
-- Służą np. do
-    - filtrowania,
-    - wyszukiwania,
-    - sortowania
-    - ...
-
+:::warning Pułapka kolejności tras: statyczne przed dynamicznymi!
+Jeśli dodasz trasę statyczną `/games/latest` **poniżej** `/games/:id`, Express nigdy do niej nie dotrze – potraktuje słowo `"latest"` jako wartość parametru `:id` i uruchomi handler `/games/:id`. Zawsze rejestruj konkretne ścieżki (np. `/games/latest`) **przed** trasami z parametrem (`:id`).
 :::
 
-#### Przykład
+---
+
+## 3. Filtrowanie – parametry zapytania (*query parameters*)
+
+Gdy chcemy przefiltrować, posortować lub przeszukać kolekcję gier bez tworzenia dziesiątek nowych ścieżek, używamy **parametrów zapytania**.
+
+:::info Parametry zapytania (*query parameters*)
+- Dodatkowe pary `klucz=wartość` dopisywane na końcu adresu URL po znaku **`?`**.
+- Służą do **filtrowania**, **wyszukiwania**, **sortowania** oraz **stronicowania** (paginacji) danych.
+- Są opcjonalne – ich brak nie zmienia samej ścieżki endpointu (`/games`).
+:::
+
+### Budowa adresu z parametrami zapytania
+
 `GET /games?year=1984&platform=Atari`
 
-```
-? – zaczyna część parametrów zapytania
-year=1984 – pierwszy parametr (klucz = wartość)
-& – łączy kolejne parametry
-platform=Atari – drugi parametr
+```text
+/games ? year=1984 & platform=Atari
+  │    │     │     │       │
+  │    │     │     │       └── drugi parametr (klucz=wartość)
+  │    │     │     └────────── separator łączący kolejne parametry
+  │    │     └──────────────── pierwszy parametr (klucz=wartość)
+  │    └────────────────────── początek sekcji query string
+  └─────────────────────────── ścieżka zasobu
 ```
 
-#### Jak odczytać?
-:::danger Ważne
-Express automatycznie umieszcza parametry zapytania w obiekcie
-👉 `req.query`
-
+:::danger Jak je odczytać w Express.js?
+Express automatycznie parsuje wszystko po znaku `?` i umieszcza w obiekcie **`req.query`**:
+- `req.query.year` → `"1984"`
+- `req.query.platform` → `"Atari"`
 :::
 
-#### Wybierzemy gry na Atarii wydane przed rokiem 1984
-:::tip Typ danych w `req.query.platform`
-- `string`
-- `string[]`
-- `undefined`
+### Typy danych w `req.query` (TypeScript)
 
-Możemy zagwarantować, że nasz `platform` to `string` przez
-`typeof platform === 'string'`
+:::tip Dlaczego sprawdzamy `typeof platform === "string"`?
+Klient może wysłać parametr zapytania na różne sposoby:
+- wcale go nie podać → wartość to **`undefined`**,
+- podać go raz (`?platform=Atari`) → wartość to **`string`**,
+- podać go wielokrotnie (`?platform=Atari&platform=NES`) → wartość to tablica **`string[]`**.
 
+Aby bezpiecznie wywołać metody tekstowe takie jak `.toLowerCase()`, w TypeScript zawężamy typ warunkiem **`typeof platform === "string"`**.
 :::
 
-Do istniejącej  `app.get('/games' ...` dodajemy:
+### Przykład: filtrowanie gier po roku wydania (do podanego roku włącznie) i platformie
+
+Rozbudujmy istniejący endpoint `GET /games` w `src/app.ts` tak, aby obsługiwał:
+- brak parametrów → zwraca wszystkie gry,
+- samo `year` → zwraca gry wydane **do podanego roku włącznie** (`game.year <= year`),
+- samo `platform` → zwraca gry, których nazwa platformy zawiera podany fragment (bez rozróżniania wielkości liter),
+- oba parametry jednocześnie (`year` i `platform`).
+
 ```ts
 app.get("/games", (req: Request, res: Response) => {
-    const { year, platform } = req.query;
+  const { year, platform } = req.query;
 
-    // zwraca wszystkie gry, jeżeli nie podano year lub platform
-    if(!year || !platform) return res.json(games)
+  // Walidacja opcjonalnego parametru year
+  let maxYear: number | undefined;
+  if (typeof year === "string") {
+    maxYear = Number(year);
+    if (Number.isNaN(maxYear)) {
+      return res.status(400).json({ message: "Query parameter 'year' must be a number" });
+    }
+  }
 
-   const filteredGames = games.filter(g => {
-        if (year && g.year > Number(year))  return false
+  const filteredGames = games.filter((game) => {
+    // 1. Filtr po roku (zostawiamy gry wydane do maxYear włącznie)
+    if (maxYear !== undefined && game.year > maxYear) {
+      return false;
+    }
 
-        if(platform){
-            if (typeof platform === "string"){
-                const queryPlatform = platform.toLowerCase();
-                const gamePlatform = g.platform.toLowerCase();
-                if(!gamePlatform.includes(queryPlatform)) return false;
-            }
-        }
-        return true
-    });
+    // 2. Filtr po platformie (wyszukiwanie fragmentu bez rozróżniania wielkości liter)
+    if (typeof platform === "string") {
+      const queryPlatform = platform.toLowerCase();
+      const gamePlatform = game.platform.toLowerCase();
+      if (!gamePlatform.includes(queryPlatform)) {
+        return false;
+      }
+    }
 
-    res.json(filteredGames)
-})
+    return true;
+  });
+
+  res.json(filteredGames);
+});
 ```
 
-```http request
-### filtrujemy gry po roku i platformie
-GET {{baseUrl}}/games/?year=1984&platform=Atari
+Przetestujmy wszystkie kombinacje w pliku `requests/games-requests.http`:
+
+```http
+### Wszystkie gry (bez filtrów)
+GET {{baseUrl}}/games
 Accept: application/json
 
+### Gry na Atari wydane do 1984 roku włącznie
+GET {{baseUrl}}/games?year=1984&platform=Atari
+Accept: application/json
+
+### Tylko filtr po platformie (bez podawania roku)
+GET {{baseUrl}}/games?platform=arcade
+Accept: application/json
+
+### Tylko filtr po roku (gry wydane do 1980 roku włącznie)
+GET {{baseUrl}}/games?year=1980
+Accept: application/json
 ```
 
----------
-### Różnica między rodzajami danych w Express
+---
 
-| Typ danych       | Gdzie występuje           | Przykład URL / dane           | Jak pobrać w Express |
-|------------------|---------------------------|-------------------------------|----------------------|
-| **Route param**  | W ścieżce adresu (URL)    | `/games/5`                    | `req.params.id`      |
-| **Query param**  | Po znaku `?` w adresie    | `/games?year=1984&platform=Atari` | `req.query.year`     |
-| **Body param**   | W treści żądania (np. POST) | `{ "title": "Pong" }`         | `req.body.title`     |
+## 4. Różnica między sposobami przekazywania danych w Express.js
 
+| Typ danych | Gdzie występuje? | Przykład | Jak pobrać w Express? | Typowe zastosowanie |
+| --- | --- | --- | --- | --- |
+| **Route param** | W ścieżce URL | `/games/5` | `req.params.id` | Wskazanie konkretnego zasobu (np. po ID). |
+| **Query param** | Po znaku `?` w URL | `/games?year=1984&platform=Atari` | `req.query.year` | Filtrowanie, wyszukiwanie, sortowanie, paginacja. |
+| **Body param** | W ciele żądania (JSON) | `{ "title": "Pong" }` | `req.body.title` | Przesyłanie nowych lub zmienionych danych (`POST`, `PUT`, `PATCH`). |
 
+---
 
-:::tip
-**Opis:**
-- *Route param* — używany do pobierania konkretnego zasobu (np. gry o danym `id`).
-- *Query param* — służy do filtrowania lub wyszukiwania danych.
-- *Body param* — wykorzystywany przy przesyłaniu danych do serwera (np. przy `POST` lub `PUT`).
+## Zadania do samodzielnego przetestowania
 
-:::
-
-
-
-
-
-
-
-
-
-
-
-
-
+1. **Dodaj trzeci filtr `genre`:** rozszerz `GET /games` o opcjonalny parametr zapytania `genre` (np. `GET /games?genre=shooter`), działający niezależnie od wielkości liter.
+2. **Dodaj wyszukiwanie po tytule (`search`):** obsłuż `GET /games?search=mario` tak, aby zwracał gry zawierające szukaną frazę w polu `title`.
+3. **Przetestuj kolejność tras:** dodaj endpoint `GET /games/count` zwracający `{ count: games.length }`. Umieść go najpierw *pod* `GET /games/:id`, zobacz co się stanie (błąd `400 Invalid game ID`), a następnie przenieś go *nad* `GET /games/:id`.

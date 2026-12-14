@@ -1,171 +1,334 @@
 ---
-title: Tworzymy `middleware`y
+title: Tworzymy własne middleware
+description: Tworzenie własnych funkcji middleware w Express.js i TypeScript – globalny logger, walidator GameValidator, QueryDebugger oraz przenoszenie middleware z app.ts na poziom routera src/routes/games.ts.
 ---
 
-# Tworzymy `middleware`y
-Dalej pracujemy z aplikacją *RetroGamesDB*.
+# Tworzymy własne middleware
 
-Utworzymy trzy `middleware`'y:
-- prosty logger
-- `GameValidator`
-- `QueryDebugger`
+Kontynuujemy rozbudowę aplikacji **RetroGamesDB**. W tej lekcji napiszemy od zera trzy własne funkcje middleware:
+1. **Prosty logger** – loguje w terminalu każde żądanie przychodzące na serwer.
+2. **`GameValidator`** – sprawdza poprawność danych gry przed ich zapisaniem (`POST`, `PUT`).
+3. **`QueryDebugger`** – wyświetla w czytelnej tabeli parametry zapytania (`req.query`) dla żądań `GET`.
 
-## Prosty logger
-Do pliku `app.ts` dodajemy:
-```ts
-app.use(express.json());
+Na końcu uporządkujemy kod, przenosząc middleware specyficzne dla gier z głównego pliku `src/app.ts` bezpośrednio do routera `src/routes/games.ts`.
 
-// prosty logger
-app.use((req,res,next) =>{
-    console.log(`Path: ${req.path}, Method: ${req.method}`)
-    next()
-})
+---
 
-app.use("/games", gamesRouter)
+## Gdzie trzymać własne middleware w projekcie?
+
+:::tip Struktura katalogów
+Własne funkcje middleware – zgodnie z zasadą *Separation of Concerns* – przechowujemy w osobnym folderze **`src/middlewares/`**, po jednej odpowiedzialności na plik:
+
+```text
+retro-games-db/
+└── src/
+    ├── app.ts
+    ├── data/
+    │   └── gamesData.ts
+    ├── middlewares/
+    │   ├── GameValidator.ts    ◀── tworzymy teraz
+    │   └── QueryDebugger.ts    ◀── tworzymy teraz
+    ├── models/
+    │   └── game.ts
+    └── routes/
+        └── games.ts
 ```
-
-## `GameValidator`
-:::tip Gdzie "trzymać" *middleware*'y w projekcie?
-Funkcje *middleware* powinny być:
-- trzymane w oddzielnym pliku,
-- w folderze `middlewares`.
 :::
 
+---
 
-Utwórzmy folder `middlewares` w `src`, a w nim plik `GameValidator.ts`.
+## 1. Prosty logger (middleware globalny)
 
+Zacznijmy od prostego loggera w pliku **`src/app.ts`**, który działa dla **każdego** przychodzącego żądania (pamiętaj o zaimportowaniu typu `NextFunction` z `"express"`):
 
-Nasz *middleware` będzie:
-- sprawdzał, czy w `body` znajdują się wszystkie kluczowe pola gry.
-- zwracał czytelny komunikat błędu, jeśli czegoś brakuje.
-- chronił *backend* przed „śmieciowymi” `request`ami.
-
-Przypomnijmy sobie model gry:
 ```ts
-interface Game {
-    id: number;
-    title: string;
-    year: number;
-    platform: string;
-    genre: string;
+import express, { Request, Response, NextFunction } from "express";
+import gamesRouter from "./routes/games";
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+// Prosty logger – uruchamia się dla każdego żądania
+app.use((req: Request, res: Response, next: NextFunction) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
+  next();
+});
+
+app.use("/games", gamesRouter);
+```
+
+*(Zwróć uwagę na `req.originalUrl` zamiast `req.path`: `req.originalUrl` pokazuje pełną ścieżkę wraz z parametrami zapytania, np. `/games?platform=Atari`, podczas gdy `req.path` ucina wszystko po znaku `?`.)*
+
+---
+
+## 2. `GameValidator` – walidacja danych gry
+
+W poprzednich lekcjach walidowaliśmy pola `title`, `year`, `platform` i `genre` osobno w `POST` oraz w `PUT` – kod zaczął się powtarzać. Wyciągnięcie walidacji do osobnego middleware realizuje zasadę **DRY** (*Don't Repeat Yourself*):
+- sprawdza, czy w `req.body` znajdują się wszystkie wymagane pola o poprawnych typach,
+- zbiera **wszystkie błędy naraz** w tablicy `errors` i zwraca czytelny komunikat ze statusem `400 Bad Request`,
+- chroni logikę endpointów przed niepoprawnymi („śmieciowymi”) żądaniami.
+
+Przypomnijmy sobie model gry (`src/models/game.ts`):
+
+```ts
+export interface Game {
+  id: number;       // nadaje serwer (POST) lub pochodzi z URL (PUT) – nie wymagamy go w body!
+  title: string;
+  year: number;
+  platform: string;
+  genre: string;
 }
 ```
-Jeżeli w `request` będzie brakowało któregoś z tych pól,
-`GameValidator` zatrzyma próbę dodania nowej gry.
 
-`GameValidator.kt`
+Utwórz folder `src/middlewares` i zapisz w nim plik **`src/middlewares/GameValidator.ts`**:
+
 ```ts
 import { Request, Response, NextFunction } from "express";
 
 export function validateGame(req: Request, res: Response, next: NextFunction) {
-    if (!['POST', 'PUT'].includes(req.method)) return next();
+  // Walidujemy pełny obiekt gry tylko dla metod tworzenia i pełnej aktualizacji
+  if (!["POST", "PUT"].includes(req.method)) {
+    return next();
+  }
 
-    const { title, year, platform, genre } = req.body;
-    const errors: string[] = [];
+  // Zabezpieczenie (?? {}) na wypadek braku nagłówka Content-Type: application/json
+  const { title, year, platform, genre } = req.body ?? {};
+  const errors: string[] = [];
 
-    if (!title) errors.push("title is required");
-    if (!year) errors.push("year is required");
-    if (!platform) errors.push("platform is required");
-    if (!genre) errors.push("genre is required");
+  if (typeof title !== "string" || !title.trim()) {
+    errors.push("title is required and must be a non-empty string");
+  }
 
-    if (year !== undefined && (typeof year !== 'number' || !Number.isInteger(year))) {
-        errors.push("year must be an integer");
-    }
+  if (typeof platform !== "string" || !platform.trim()) {
+    errors.push("platform is required and must be a non-empty string");
+  }
 
-    if (errors.length > 0) {
-        return res.status(400).json({ errors });
-    }
+  if (typeof genre !== "string" || !genre.trim()) {
+    errors.push("genre is required and must be a non-empty string");
+  }
 
-    next();
+  if (year === undefined || year === null) {
+    errors.push("year is required");
+  } else if (typeof year !== "number" || !Number.isInteger(year)) {
+    errors.push("year must be an integer");
+  }
+
+  if (errors.length > 0) {
+    return res.status(400).json({ errors });
+  }
+
+  next();
 }
-
 ```
 
-Użyjemy naszej funkcji w `app.ts`:
+### Pierwsza próba podpięcia w `src/app.ts`
+
 ```ts
-app.use(express.json());
-app.use(validateGame);
+import { validateGame } from "./middlewares/GameValidator";
 
+// ...
+app.use(express.json()); // 1. Najpierw parsujemy JSON do req.body
+app.use(validateGame);   // 2. Potem walidujemy zawartość req.body
+app.use("/games", gamesRouter); // 3. Na końcu przekazujemy poprawne dane do routera
 ```
 
-:::tip Pamiętaj
-Walidator użyty przez routerem!
-Express przetwarza `middleware`y (i `router`y) w takiej kolejności, w jakiej je dodałeś.
-Jeżeli walidator będzie użyty po routerze, to nigdy się nie wykona.
-```ts
-app.use(validateGame)
-app.use("/games", gamesRouter)
-```
-
+:::warning Pamiętaj o kolejności!
+Express uruchamia middleware i routery **dokładnie w kolejności rejestracji**:
+1. **`express.json()`** musi być **przed** `validateGame` – inaczej `req.body` będzie puste (`undefined`) i walidator odrzuci każde żądanie!
+2. **`validateGame`** musi być **przed** `gamesRouter` – inaczej trasa wykona się pierwsza i zapisze błędne dane, a walidator nigdy się nie uruchomi.
 :::
 
-## `QueryDebugger`
+---
 
-Zadaniem tego `middleware`a będzie wypisywanie w konsoli
-wszystkich użytych *query paramy* (np. `?platform=ps2&year=2000`).
+## 3. `QueryDebugger` – podgląd parametrów zapytania
 
-W folderze `middlewares` tworzymy plik `QueryDebugger.ts`:
+Zadaniem tego middleware jest czytelne wypisywanie w konsoli wszystkich parametrów zapytania (*query params*, np. `?platform=Atari&year=1984`) przy każdym żądaniu `GET`.
+
+W folderze `src/middlewares/` utwórz plik **`src/middlewares/QueryDebugger.ts`**:
+
 ```ts
 import { Request, Response, NextFunction } from "express";
 
 export function queryDebugger(req: Request, res: Response, next: NextFunction) {
-    if (req.method !== 'GET') return next();
+  if (req.method !== "GET") {
+    return next();
+  }
 
-    const now = new Date().toISOString();
-    const { originalUrl, query } = req; //originalUrl = path + query string (wszystko po nazwie hosta)
+  const now = new Date().toISOString();
+  const { originalUrl, query } = req; // originalUrl = pełna ścieżka + query string
 
-    console.log(`\nQUERY DEBUG | ${now}`);
-    console.log(`GET ${originalUrl}`);
+  console.log(`\nQUERY DEBUG | ${now}`);
+  console.log(`GET ${originalUrl}`);
 
-    if (Object.keys(query).length === 0) {
-        console.log('(query pusty)');
-    } else {
-        console.table(query);
-    }
-    console.log('-'.repeat(60));
+  if (Object.keys(query).length === 0) {
+    console.log("(brak parametrów query)");
+  } else {
+    console.table(query);
+  }
 
-    next();
+  console.log("-".repeat(60));
+  next();
 }
 ```
 
-Użyjemy naszej funkcji w pliku `app.js`
+Gdybyśmy podpięli oba nowe middleware globalnie w `src/app.ts`, wyglądałoby to tak:
+
 ```ts
-//..
-app.use(validateGame)
-app.use(queryDebugger)
-app.use("/games", gamesRouter)
-//..
+app.use(express.json());
+app.use(validateGame);
+app.use(queryDebugger);
+app.use("/games", gamesRouter);
 ```
 
-Jednak te `middleware`y dotyczą wyłącznie gier, więc
-powinniśmy napisać `app.use("/games", queryDebugger)`.
+---
 
-Skoro dotyczą tylko *endpointu* `/games`, to powinniśmy je przenieść do pliku `gamesRouter.ts`.
+## 4. Refaktoryzacja: przenosimy middleware do `src/routes/games.ts`
 
-Usuńmy je z `app.ts`.
+Zastanów się chwilę nad powyższym kodem w `src/app.ts`. Co się stanie, gdy jutro dodasz do aplikacji drugi router – np. `/users` – i wyślesz żądanie `POST /users` z danymi `{ "email": "jan@example.com" }`?
 
-Dopiszmy je w naszym `gamesRouter.ts`:
+Ponieważ `validateGame` zostało zarejestrowane globalnie przez `app.use(validateGame)`, **zablokuje ono tworzenie użytkowników**, żądając pól `title`, `platform` i `genre`!
+
+### Rozwiązanie: middleware na poziomie routera (`router.use`)
+
+- W **`src/app.ts`** zostawiamy wyłącznie middleware **globalne** (wspólne dla całej aplikacji): `express.json()` oraz ogólny logger.
+- Middleware dotyczące **wyłącznie zasobu gier** (`queryDebugger` i `validateGame`) przenosimy do pliku **`src/routes/games.ts`**.
+
+#### Czysty plik `src/app.ts`
+
 ```ts
-//...
-import {queryDebugger} from "../middlewares/QueryDebugger";
-import {validateGame} from "../middlewares/GameValidator";
+import express, { Request, Response, NextFunction } from "express";
+import gamesRouter from "./routes/games";
 
-const router = Router();
+const app = express();
+const PORT = 3000;
 
-// middleware tylko dla gier
+// Middleware globalne (dla całej aplikacji)
+app.use(express.json());
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
+  next();
+});
+
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
+});
+
+// Routery
+app.use("/games", gamesRouter);
+
+// Obsługa nieistniejących tras (404)
+app.use((req: Request, res: Response) => {
+  res.status(404).json({ message: `Route ${req.method} ${req.url} not found` });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
+```
+
+#### Plik `src/routes/games.ts` z lokalnym middleware
+
+```ts
+import express, { Request, Response } from "express";
+import { games } from "../data/gamesData";
+import type { Game } from "../models/game";
+import { queryDebugger } from "../middlewares/QueryDebugger";
+import { validateGame } from "../middlewares/GameValidator";
+
+const router = express.Router();
+
+// Middleware aktywne WYŁĄCZNIE dla tras w tym routerze (/games...)
 router.use(queryDebugger);
 router.use(validateGame);
 
-//...
+// ... trasy GET /, GET /:id ...
+
+// Dzięki validateGame w handlerze POST mamy już pewność, że pola są poprawne!
+router.post("/", (req: Request, res: Response) => {
+  const { title, year, platform, genre } = req.body;
+
+  const newGame: Game = {
+    id: Date.now(),
+    title: title.trim(),
+    year,
+    platform: platform.trim(),
+    genre: genre.trim(),
+  };
+
+  games.push(newGame);
+  res.status(201).json(newGame);
+});
+
+// ... pozostałe trasy PUT /:id, PATCH /:id, DELETE /:id ...
+
+export default router;
 ```
 
+:::tip Trzeci poziom: middleware dla pojedynczej trasy!
+W Express.js middleware można podpiąć nie tylko globalnie (`app.use`) i na poziomie routera (`router.use`), ale też **bezpośrednio przed konkretną trasą** (jako dodatkowy argument):
 
+```ts
+// Wtedy validateGame nie musi nawet sprawdzać req.method!
+router.post("/", validateGame, (req: Request, res: Response) => { /* ... */ });
+router.put("/:id", validateGame, (req: Request, res: Response) => { /* ... */ });
+```
 
+Dzięki temu dokładnie widać w deklaracji ścieżki, które endpointy wymagają walidacji.
+:::
 
+---
 
+## Podsumowanie: trzy zasięgi działania middleware
 
+| Zasięg | Sposób rejestracji | Gdzie stosować? |
+| --- | --- | --- |
+| **Globalny (aplikacja)** | `app.use(fn)` | Parsowanie JSON (`express.json()`), logowanie wszystkich żądań, CORS. |
+| **Routera** | `router.use(fn)` | Middleware wspólne dla całego zasobu (np. debugowanie lub autoryzacja dla `/games`). |
+| **Pojedynczej trasy** | `router.post("/", fn, handler)` | Walidacja konkretnego żądania (np. `validateGame` wyłącznie dla `POST` i `PUT`). |
 
+---
 
+## Testowanie w `requests/games-requests.http`
 
+```http
+@baseUrl = http://localhost:3000
 
+### 1. Test QueryDebugger – zapytanie z parametrami (sprawdź tabelę w terminalu!)
+GET {{baseUrl}}/games?year=1984&platform=Atari
+Accept: application/json
 
+### 2. Test QueryDebugger – zapytanie bez parametrów
+GET {{baseUrl}}/games
+Accept: application/json
+
+### 3. Test GameValidator – wiele błędów naraz (oczekiwany status: 400 i tablica errors)
+POST {{baseUrl}}/games
+Content-Type: application/json
+
+{
+  "title": "",
+  "year": "tysiąc dziewięćset dziewięćdziesiąt"
+}
+
+### 4. Test GameValidator – ułamek w polu year (oczekiwany status: 400)
+POST {{baseUrl}}/games
+Content-Type: application/json
+
+{
+  "title": "Quake",
+  "year": 1996.5,
+  "platform": "PC",
+  "genre": "Shooter"
+}
+```
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Wydziel logger do osobnego pliku:** przenieś prosty logger z `src/app.ts` do `src/middlewares/Logger.ts` i rozbuduj go tak, aby po zakończeniu odpowiedzi (`res.on("finish", ...)`) wypisywał też kod statusu (`res.statusCode`) oraz czas obsługi żądania w milisekundach.
+2. **Walidacja zakresu roku w `GameValidator.ts`:** dopisz warunek sprawdzający, czy `year` mieści się w przedziale od `1950` do bieżącego roku (`new Date().getFullYear()`). Jeśli nie, dodaj odpowiedni komunikat do tablicy `errors`.
+3. **Stwórz middleware `validateGameId`:** napisz w `src/middlewares/ValidateId.ts` funkcję sprawdzającą, czy `req.params.id` jest dodatnią liczbą całkowitą, i podepnij ją bezpośrednio do tras `GET /:id`, `PUT /:id`, `PATCH /:id` oraz `DELETE /:id` – pozbędziesz się czterech powtarzających się bloków walidacji z `src/routes/games.ts`!

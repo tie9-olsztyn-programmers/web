@@ -1,54 +1,150 @@
 ---
-title: Klient http w Webstorm
-----
+title: Klient HTTP w WebStorm
+description: Testowanie i debugowanie REST API bezpośrednio w WebStorm za pomocą wbudowanego HTTP Clienta i plików .http – składnia, zmienne, nagłówki Content-Type i Accept oraz przykłady CRUD.
+---
 
+# Wbudowany klient HTTP w WebStorm
 
-## Wbudowany klient HTTP w WebStorm
-
-**Nazwa:** *HTTP Client*
-**Typ:** wbudowane narzędzie w edytorze **WebStorm** (oraz innych IDE JetBrains, np. IntelliJ IDEA, PyCharm).
-**Pliki:** używa plików z rozszerzeniem `.http` lub `.rest`.
+- **Nazwa:** *HTTP Client*
+- **Typ:** wbudowane narzędzie w **WebStorm** (oraz innych IDE JetBrains, m.in. IntelliJ IDEA, PyCharm, Rider).
+- **Pliki:** korzysta ze zwykłych plików tekstowych z rozszerzeniem `.http` lub `.rest`.
 
 ---
 
 ## Do czego służy?
 
-HTTP Client służy do **testowania i debugowania API bez opuszczania edytora**.
-Pozwala wysyłać żądania HTTP (np. `GET`, `POST`, `PUT`, `PATCH`, `DELETE`) bezpośrednio z projektu i zobaczyć odpowiedź serwera.
+**HTTP Client** pozwala **testować i debugować API bez opuszczania edytora**. Umożliwia wysyłanie dowolnych żądań HTTP (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) bezpośrednio z projektu oraz natychmiastowy podgląd odpowiedzi serwera.
 
-Działa podobnie jak Postman lub Thunder Client — ale jest **zintegrowany z IDE**.
+Działa podobnie do zewnętrznych aplikacji takich jak **Postman**, **Insomnia** czy **Bruno**, ale jest w pełni zintegrowany z IDE i zapisuje zapytania jako zwykłe pliki w repozytorium.
 
 ---
 
 ## Co potrafi?
 
 | Funkcja | Opis |
-|----------|------|
-| **Wysyłanie zapytań HTTP** | Wysyła dowolne żądania (np. do lokalnego serwera Express). |
-| **Obsługa plików `.http`** | Każdy plik może zawierać wiele zapytań oddzielonych `###`. |
-| **Podgląd odpowiedzi** | Wyświetla status, nagłówki i ciało odpowiedzi (JSON, HTML, tekst). |
-| **Zmienne i środowiska** | Można tworzyć zmienne, np. `@baseUrl = http://localhost:3000`. |
-| **Historia zapytań** | Zachowuje wysłane requesty w `.idea/httpRequests`. |
-| **Testowanie API krok po kroku** | Idealne do nauki i pracy z REST API w Express, Django, Spring itp. |
+| --- | --- |
+| **Wysyłanie zapytań HTTP** | Wysyła dowolne żądania (np. do lokalnego serwera Express) jednym kliknięciem. |
+| **Obsługa plików `.http`** | Jeden plik może zawierać wiele zapytań oddzielonych separatorem `###`. |
+| **Podgląd odpowiedzi** | Wyświetla kod statusu, czas odpowiedzi, nagłówki i sformatowane ciało (JSON, HTML, tekst). |
+| **Zmienne i środowiska** | Pozwala definiować zmienne (np. `@baseUrl = http://localhost:3000`) i przełączać środowiska (`dev` / `prod`). |
+| **Historia zapytań** | Automatycznie zapisuje historię wysłanych żądań w katalogu `.idea/httpRequests/`. |
+| **Wersjonowanie w Git** | Pliki `.http` można dodać do repozytorium, dzięki czemu cały zespół ma gotowy zestaw testów API. |
 
 ---
 
-## Przykład użycia
+## Gdzie i jak utworzyć plik `.http`?
+
+### 1. Gdzie umieścić pliki?
+
+Obok folderu `src/` utwórz katalog **`requests/`** – będziemy w nim trzymać pliki testowe dla kolejnych zasobów naszego API:
+
+```text
+retro-games-db/
+├── src/
+│   └── app.ts
+├── requests/
+│   └── games-requests.http   # nasze zapytania testowe
+├── package.json
+└── tsconfig.json
+```
+
+### 2. Jak utworzyć i uruchomić pierwszy plik?
+
+1. Kliknij prawym przyciskiem myszy folder `requests/` i wybierz **New → HTTP Request** (lub **New → File** i wpisz nazwę `games-requests.http`).
+2. Wklej poniższą zawartość (upewnij się, że serwer z poprzedniej lekcji działa po uruchomieniu `npm run dev`):
+
+```http
+@baseUrl = http://localhost:3000
+
+### Pełny adres zapytania
+GET http://localhost:3000/
+Accept: application/json
+
+### Zapytanie z użyciem zmiennej
+GET {{baseUrl}}/
+Accept: application/json
+```
+
+3. Kliknij zieloną ikonę **Run (`▶`)** na marginesie po lewej stronie linii z metodą `GET` (albo ustaw kursor na zapytaniu i użyj skrótu `Ctrl+Enter` / na macOS `Cmd+Enter`).
+4. Odpowiedź serwera pojawi się w dolnym panelu **Services / HTTP Response**.
+
+---
+
+## Składnia pliku `.http`
+
+Plik `.http` może zawierać dowolną liczbę zapytań rozdzielonych linią `###`. Każde pojedyncze zapytanie składa się z maksymalnie trzech sekcji:
+
+```http
+### Nazwa / opis zapytania
+[METODA] [URL]
+[NAGŁÓWKI]
+
+[CIAŁO ZAPYTANIA (BODY)]
+```
+
+:::tip Elementy składni pliku `.http`
+
+| Element | Przykład składni | Opis |
+| --- | --- | --- |
+| **Metoda + adres URL** | `GET http://localhost:3000/api/v1/games` | Pierwsza linia zapytania – określa metodę HTTP (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) i adres zasobu. |
+| **Nagłówki (*Headers*)** | `Content-Type: application/json` | Opcjonalne linie bezpośrednio pod adresem URL – opisują format danych, autoryzację itp. |
+| **Ciało (*Body*)** | `{ "title": "Doom", "year": 1993 }` | Treść wysyłana w metodach `POST`, `PUT`, `PATCH`. Musi być oddzielona od nagłówków **jedną pustą linią**. |
+| **Zmienne** | `@baseUrl = http://localhost:3000` oraz `GET {{baseUrl}}/games` | Pozwalają zapisać powtarzające się wartości (adres serwera, ID, token) w jednym miejscu. |
+| **Komentarze** | `# komentarz` lub `// komentarz` | Notatki umieszczane **wyłącznie na osobnych liniach**. |
+| **Separator zapytań** | `### Pobierz listę gier` | Oddziela kolejne zapytania w tym samym pliku i nadaje im czytelną nazwę w historii. |
+
+:::
+
+:::warning Dwie najczęstsze pułapki w plikach `.http`
+1. **Brak pustej linii przed ciałem zapytania (`body`):** między ostatnim nagłówkiem a `{ ... }` musi znajdować się **dokładnie jedna pusta linia**. Bez niej klient HTTP potraktuje JSON jak zepsuty nagłówek.
+2. **Komentarze w tej samej linii co nagłówek:** nigdy nie dopisuj `// komentarz` na końcu linii z nagłówkiem! Klient HTTP potraktuje taki komentarz jako **część wartości nagłówka**, np.:
+   - ❌ `Content-Type: application/json // wysyłam JSON` *(Express nie rozpozna typu i `req.body` będzie puste!)*
+   - ✅ Komentarz zawsze pisz w **osobnej linii** nad nagłówkiem (`# wysyłam JSON`).
+:::
+
+---
+
+## Nagłówki `Content-Type` vs `Accept`
+
+:::tip `Content-Type` vs `Accept`
+
+| Nagłówek | Kiedy używać? | Co oznacza? | Przykład |
+| --- | --- | --- | --- |
+| **`Content-Type`** | Gdy **wysyłasz dane** do serwera (`POST`, `PUT`, `PATCH`) | Informuje serwer, **w jakim formacie** przesyłasz ciało żądania. | `Content-Type: application/json` |
+| **`Accept`** | Gdy **oczekujesz danych** od serwera (`GET`, ale też inne metody) | Informuje serwer, **w jakim formacie** chcesz otrzymać odpowiedź. | `Accept: application/json` |
+
+**Zapamiętaj:**
+- **`Content-Type`** → *„Takie dane wysyłam.”*
+- **`Accept`** → *„Takie dane chcę otrzymać.”*
+:::
+
+---
+
+## Kompletny przykład dla API `RetroGamesDB`
+
+Poniżej znajduje się gotowy wzór pliku `.http` obsługującego pełny zestaw operacji **CRUD** (będziemy go używać w kolejnych lekcjach po dodaniu routera `/api/v1/games`):
 
 ```http
 @baseUrl = http://localhost:3000/api/v1/games
 
-### Pobierz wszystkie gry
+### 1. Pobierz wszystkie gry (skrócony zapis ze zmienną)
+# Accept informuje serwer, że oczekujemy odpowiedzi w formacie JSON
 GET {{baseUrl}}
+Accept: application/json
 
-### Pobierz wszystkie gry (pełen zapi)
-GET http://localhost:3000/
-Accept: application/json    //Używamy Accept - "Takie dane klient chce OTRZYMAĆ"
+### 2. Pobierz wszystkie gry (pełny zapis bez zmiennej)
+GET http://localhost:3000/api/v1/games
+Accept: application/json
 
+### 3. Pobierz jedną grę po ID
+GET {{baseUrl}}/1
+Accept: application/json
 
-### Dodaj nową grę
+### 4. Dodaj nową grę
+# Content-Type informuje serwer, że w ciele żądania wysyłamy JSON
 POST {{baseUrl}}
-Content-Type: application/json // Używamy Content-type - "Takie dane klient WYSYŁA"
+Content-Type: application/json
+Accept: application/json
 
 {
   "title": "Doom",
@@ -56,72 +152,27 @@ Content-Type: application/json // Używamy Content-type - "Takie dane klient WYS
   "platform": "PC",
   "genre": "Shooter"
 }
+
+### 5. Częściowa aktualizacja gry
+PATCH {{baseUrl}}/1
+Content-Type: application/json
+
+{
+  "year": 1994
+}
+
+### 6. Usuń grę
+DELETE {{baseUrl}}/1
 ```
 
-
-:::tip 🧾 `Content-Type` vs `Accept`
-
-| **Nagłówek** | **Kiedy używać** | **Co oznacza** | **Przykład** |
-|---------------|------------------|----------------|---------------|
-| `Content-Type` | Gdy **wysyłasz dane** do serwera (np. `POST`, `PUT`, `PATCH`) | Informuje serwer, **w jakim formacie** są dane przesyłane przez klienta. | `Content-Type: application/json` |
-| `Accept` | Gdy **pobierasz dane** z serwera (np. `GET`) | Informuje serwer, **w jakim formacie** klient chce otrzymać odpowiedź. | `Accept: application/json` |
-
-💡 **Zapamiętaj:**
-- `Content-Type` → „Takie dane wysyłam.”
-- `Accept` → „Takie dane chcę otrzymać.”
+:::note Zwróć uwagę na brak ukośnika na końcu `@baseUrl`
+Warto zapisywać `@baseUrl = http://localhost:3000/api/v1/games` **bez końcowego znaku `/`**. Dzięki temu zarówno `GET {{baseUrl}}`, jak i `GET {{baseUrl}}/1` zawsze zbudują poprawny adres (bez podwójnego ukośnika `//1`).
 :::
 
-## Gdzie i jak utworzyć plik `.http`
-### *Gdzie*
-- Obok folderu `src` zrób folder `requests`.
-- W tym nowym folderze umieścimy pliki `.http`.
+---
 
-### *Jak*
-- na folderze `requests` prawy klawisz *New > File*
-- plik nazwiemy `games-request.http`
-- zapiszmy w nim treść:
-```http request
-@baseUrl = http://localhost:3000/
+## Zadania do samodzielnego przetestowania
 
-### pelne zapytanie
-GET http://localhost:3000
-Accept: application/json
-
-### zapytanie skrócone
-GET {{baseUrl}}
-Accept: application/json
-
-###
-```
-
-
-## Syntaktyka pliku `.http`
-Plik `.http` może zawierać jedno lub wiele zapytań.
-Każde zapytanie składa się z 3 części:
-```
-[METHOD] [URL]
-[HEADERS]
-
-[BODY]
-```
-:::tip Składnia plików `.http` (HTTP Client w WebStorm)
-
-| **Element** | **Przykład składni** | **Opis** |
-|--------------|----------------------|-----------|
-| **Metoda + adres URL** | `GET http://localhost:3000/api/v1/games` | Pierwsza linia zapytania – określa rodzaj operacji (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) i adres zasobu. |
-| **Nagłówki (Headers)** | `Content-Type: application/json` <br/> `Accept: application/json` | Opcjonalne linie pod adresem URL – definiują typ danych wysyłanych i oczekiwanych w odpowiedzi. |
-| **Body (treść zapytania)** | ```json<br>{ "title": "Doom", "year": 1993 }``` | Zawartość wysyłana w metodach `POST`, `PUT`, `PATCH`. Od nagłówków oddzielona **pustą linią**. |
-| **Komentarze i nagłówki sekcji** | `# komentarz` <br/> `### Nazwa zapytania` | Ułatwiają organizację i opis poszczególnych requestów. |
-| **Zmienne** | `@baseUrl = http://localhost:3000/api/v1/games` <br/> `GET {{baseUrl}}` | Umożliwiają wielokrotne użycie wartości, np. adresu serwera. |
-| **Separator zapytań** | `###` | Oddziela kolejne zapytania w jednym pliku `.http`. |
-
-**Wskazówki:**
-- Każde zapytanie można uruchomić osobno klikając klawisz "play" (`>`) obok linii z metodą HTTP.
-- Odpowiedź pojawia się w panelu **HTTP Response**.
-- Można mieć wiele zapytań w jednym pliku i uruchamiać je sekwencyjnie.
-:::
-
-
-
-
-
+1. **Przetestuj działający serwer:** uruchom projekt z poprzedniej lekcji (`npm run dev`), utwórz plik `requests/games-requests.http` i wyślij zapytanie `GET http://localhost:3000/`. Sprawdź w panelu *HTTP Response* kod statusu (`200 OK`) oraz nagłówek `Content-Type` zwrócony przez Expressa.
+2. **Sprawdź błąd 404:** dopisz w pliku drugie zapytanie `GET {{baseUrl}}/nie-istnieje`, oddzielone linią `###`, uruchom je i zobacz odpowiedź serwera.
+3. **Przetestuj pułapkę z komentarzem:** sprawdź na zakładce *Request* w historii odpowiedzi, co dokładnie klient wysyła, gdy zostawisz pustą linię przed JSON-em.

@@ -1,197 +1,350 @@
 ---
-title: Routes
+title: Routes (express.Router)
+description: Porządkowanie tras API w Express.js i TypeScript za pomocą express.Router – przeniesienie endpointów do src/routes/games.ts, montowanie w src/app.ts oraz unikanie pułapki podwójnego prefiksu.
 ---
 
-Na razie wszystkie trasy mieliśmi zdefiniowane w jednym pliku `app.ts`.
+# Routes (`express.Router`)
 
-Taki podejście jest wbrew zasadzie *separation of concerns*.
+Do tej pory wszystkie trasy naszego API (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) definiowaliśmy w jednym pliku `src/app.ts`. W małym projekcie to jeszcze działa, ale wraz z dodawaniem kolejnych zasobów (np. `/users`, `/platforms`, `/reviews`) plik szybko rozrósłby się do kilkuset linii.
 
-Wszystkie ścieżki przeniesiemy do pliku `routes.ts`, który będzie odpowiadał wyłącznie za trasy.
+Takie podejście łamie poznaną wcześniej zasadę ***Separation of Concerns*** (separacji odpowiedzialności). Czas na **refaktoryzację**: przeniesiemy wszystkie ścieżki dotyczące gier do dedykowanego pliku **`src/routes/games.ts`**, który będzie odpowiadał wyłącznie za zasób `/games`.
 
+---
 
-:::note Co to jest `Router`
-- `Router` w Expressie to miniwersja aplikacji Express,
-czyli „mini serwer w serwerze”.
-- Można w nim definiować własne ścieżki (`GET`, `POST`, `DELETE` itd.)
-dokładnie tak samo, jak w `app`, ale w mniejszej, wydzielonej części.
+## Czym jest `Router`?
 
-
+:::note Co to jest `Router`?
+**`express.Router()`** to miniwersja aplikacji Express – można o nim myśleć jak o „miniserwerze wewnątrz serwera”.
+- Pozwala definiować własne ścieżki (`router.get()`, `router.post()`, `router.put()`, `router.patch()`, `router.delete()`) oraz własne middleware (`router.use()`).
+- Działa dokładnie tak samo jak obiekt `app`, ale zamyka wszystkie trasy jednego zasobu w osobnym, przejrzystym module.
 :::
 
-:::tip ️ `app.ts` jako budynek, a `router` jako dział
-
-W dużej aplikacji Express wszystkie ścieżki w jednym pliku stają się trudne do utrzymania.
-Dlatego wprowadzamy **routery** — osobne moduły z własnymi ścieżkami.
-
-💡 **Metafora:**
-- `app.ts` to **główne wejście do budynku** (całego serwera),
-- a każdy plik w folderze `routes/` to **osobny dział w tym budynku**
-(np. dział gier, dział użytkowników, dział wyników).
-
+:::tip Metafora: budynek i działy 🏢
+Wyobraź sobie dużą firmę w biurowcu:
+- **`src/app.ts`** to **główne wejście i recepcja budynku** – przyjmuje każdego gościa (żądanie HTTP) i kieruje go na właściwe piętro.
+- Każdy plik w folderze **`src/routes/`** to **osobny dział w tym budynku**:
+  - `routes/games.ts` – dział gier (`/games`),
+  - `routes/users.ts` – dział użytkowników (`/users`),
+  - `routes/reviews.ts` – dział recenzji (`/reviews`).
 :::
 
-### Definicja tras w pliku `routes/games.ts`
-- z `app.ts` wycinamy wszystkie trasy z endpontem `/games`
-- przenosimy je do pliku `routes/games.ts`
-- w tym nowym pliku nie mam serwera Express, więc `app` trzeba zastąpić przez `Router()`
-- oczywiście niezbędne są wszystkie importy
+---
 
-`games.ts`
+## Jak Express łączy ścieżki? (montowanie routera)
+
+Gdy podpinamy router w pliku `src/app.ts` pod prefiksem `/games`:
+
 ```ts
-import express, {Request, Response} from "express";
+app.use("/games", gamesRouter);
+```
 
-import {games} from "../data/gamesData";
-import {Game} from "../models/game";
+Express **automatycznie dokleja prefiks `/games`** przed każdą ścieżką zdefiniowaną wewnątrz `gamesRouter`:
+
+| Prefiks w `app.ts` | Ścieżka w `routes/games.ts` | Pełny adres endpointu |
+| --- | --- | --- |
+| `/games` | `router.get("/")` | `GET /games` |
+| `/games` | `router.get("/:id")` | `GET /games/:id` |
+| `/games` | `router.post("/")` | `POST /games` |
+| `/games` | `router.put("/:id")` | `PUT /games/:id` |
+| `/games` | `router.patch("/:id")` | `PATCH /games/:id` |
+| `/games` | `router.delete("/:id")` | `DELETE /games/:id` |
+
+:::warning Najczęstszy błąd początkujących: podwójny prefiks `/games/games`!
+Jeśli w `app.ts` napiszesz `app.use("/games", gamesRouter)`, a w `routes/games.ts` zostawisz `router.get("/games", ...)`, to Express sklei oba napisy i nasłuchiwać będzie pod adresem **`GET /games/games`**!
+
+Wewnątrz pliku `src/routes/games.ts` **zawsze usuwamy prefiks `/games`** – ścieżka główna kolekcji to po prostu `"/"`, a ścieżka pojedynczej gry to `"/:id"`.
+:::
+
+---
+
+## Krok 1: Przeniesienie tras do `src/routes/games.ts`
+
+1. Wycinamy z `src/app.ts` wszystkie trasy dotyczące zasobu `/games`.
+2. Przenosimy je do pliku **`src/routes/games.ts`**.
+3. Zastępujemy `app` obiektem `router` utworzonym przez `express.Router()`.
+4. Skracamy ścieżki z `"/games"` → `"/"` oraz z `"/games/:id"` → `"/:id"`.
+5. Na końcu pliku eksportujemy router przez `export default router;`.
+
+Oto kompletny plik **`src/routes/games.ts`** (z zachowaniem walidacji i bezpiecznej obsługi błędów z poprzednich lekcji):
+
+```ts
+import express, { Request, Response } from "express";
+import { games } from "../data/gamesData";
+import type { Game } from "../models/game";
 
 const router = express.Router();
 
+// GET /games (oraz filtrowanie np. GET /games?year=1984&platform=Atari)
+router.get("/", (req: Request, res: Response) => {
+  const { year, platform } = req.query;
 
-router.get("/games", (req: Request, res: Response) => {
-    const { year, platform } = req.query;
+  let maxYear: number | undefined;
+  if (typeof year === "string") {
+    maxYear = Number(year);
+    if (Number.isNaN(maxYear)) {
+      return res.status(400).json({ message: "Query parameter 'year' must be a number" });
+    }
+  }
 
-    // zwraca wszystkie gry, jeżeli nie podano year lub platform
-    if(!year || !platform) return res.json(games)
+  const filteredGames = games.filter((game) => {
+    if (maxYear !== undefined && game.year > maxYear) {
+      return false;
+    }
 
-   const filteredGames = games.filter(g => {
-        if (year && g.year > Number(year))  return false
+    if (typeof platform === "string") {
+      const queryPlatform = platform.toLowerCase();
+      const gamePlatform = game.platform.toLowerCase();
+      if (!gamePlatform.includes(queryPlatform)) {
+        return false;
+      }
+    }
 
-        if(platform){
-            if (typeof platform === "string"){
-                const queryPlatform = platform.toLowerCase();
-                const gamePlatform = g.platform.toLowerCase();
-                if(!gamePlatform.includes(queryPlatform)) return false;
-            }
-        }
-        return true
-    });
+    return true;
+  });
 
-    res.json(filteredGames)
-})
+  res.json(filteredGames);
+});
 
-
-
+// GET /games/:id
 router.get("/:id", (req: Request, res: Response) => {
-    const game = games.find(g => g.id === Number(req.params.id));
-    if (!game) return res.status(404).json({ message: "Game not found" });
-    res.json(game);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid game ID" });
+  }
+
+  const game = games.find((g) => g.id === id);
+  if (!game) {
+    return res.status(404).json({ message: "Game not found" });
+  }
+
+  res.json(game);
 });
 
-
-
+// POST /games
 router.post("/", (req: Request, res: Response) => {
-    console.log(req.body) // w konsoli podglądamy wartość po działąniu express.json()
-    try{
-        const {title, year, platform, genre} = req.body;
+  try {
+    const { title, year, platform, genre } = req.body ?? {};
 
-
-        if (!title || !year || !platform || !genre) {
-            return res.status(400).json({message: "Missing required fields"});
-        }
-
-        const newGame: Game = {
-            id: Date.now(),
-            title,
-            year,
-            platform,
-            genre,
-        };
-
-        games.push(newGame); // dodajemy do naszej listy jakby bazy danych
-        res.status(201).json(newGame); // zwracamy nowy obiekt z kodem 201
-    }catch(error){
-        if(error instanceof Error){
-            res.status(500).json({message: error.message});
-        }else{
-            console.error(error);
-        }
-
+    if (!title || !year || !platform || !genre) {
+      return res.status(400).json({ message: "Missing required fields" });
     }
 
-})
-
-router.put("/:id", (req, res) => {
-    try {
-        const id = Number(req.params.id); // parsowanie id: string -> id: int
-        const index = games.findIndex(g => g.id === id); // zwraca index albo -1
-        if (index === -1) return res.status(404).send("Game not found");
-
-        games[index] = { id, ...req.body }; // nadpisujemy obiekt gry pozostawiamy id bez zmian
-        res.json(games[index]);
-    } catch (error) {
-        console.error("Error updating the game", error); // Log do konsoli
-        res.status(500).json({ message: "Internal server error" }); // Odpowiedź dla klienta
+    if (
+      typeof title !== "string" ||
+      typeof platform !== "string" ||
+      typeof genre !== "string" ||
+      typeof year !== "number"
+    ) {
+      return res.status(400).json({ message: "Invalid field types" });
     }
+
+    const newGame: Game = {
+      id: Date.now(),
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    games.push(newGame);
+    res.status(201).json(newGame);
+  } catch (error) {
+    console.error("Error creating the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
-router.patch("/:id", (req, res) => {
-    try{
-        const id = Number(req.params.id);
-        const game = games.find(g => g.id === id);
-        if (!game) return res.status(404).send("Game not found");
-
-        Object.assign(game, req.body); // aktualizacja tylko podanych pól
-        res.json(game);
-    }catch(error){
-        console.error(error)
+// PUT /games/:id (pełna aktualizacja)
+router.put("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid game ID" });
     }
+
+    const index = games.findIndex((g) => g.id === id);
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body ?? {};
+    if (
+      typeof title !== "string" ||
+      typeof platform !== "string" ||
+      typeof genre !== "string" ||
+      typeof year !== "number"
+    ) {
+      return res.status(400).json({
+        message: "PUT requires all valid fields: title, year, platform, genre",
+      });
+    }
+
+    const updatedGame: Game = {
+      id,
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    games[index] = updatedGame;
+    res.json(updatedGame);
+  } catch (error) {
+    console.error("Error updating the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
+// PATCH /games/:id (częściowa aktualizacja)
+router.patch("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid game ID" });
+    }
 
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body ?? {};
+    const updates: Partial<Omit<Game, "id">> = {};
+
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({ message: "Invalid 'title'" });
+      }
+      updates.title = title.trim();
+    }
+
+    if (year !== undefined) {
+      if (typeof year !== "number") {
+        return res.status(400).json({ message: "Invalid 'year'" });
+      }
+      updates.year = year;
+    }
+
+    if (platform !== undefined) {
+      if (typeof platform !== "string" || !platform.trim()) {
+        return res.status(400).json({ message: "Invalid 'platform'" });
+      }
+      updates.platform = platform.trim();
+    }
+
+    if (genre !== undefined) {
+      if (typeof genre !== "string" || !genre.trim()) {
+        return res.status(400).json({ message: "Invalid 'genre'" });
+      }
+      updates.genre = genre.trim();
+    }
+
+    Object.assign(game, updates);
+    res.json(game);
+  } catch (error) {
+    console.error("Error patching the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// DELETE /games/:id
 router.delete("/:id", (req: Request, res: Response) => {
-    try {
-        const id = Number(req.params.id);
-
-        // Walidacja ID
-        if (isNaN(id) || id <= 0) {
-            return res.status(400).json({ message: "Invalid ID value — please provide a positive integer." });
-        }
-
-        const index = games.findIndex(g => g.id === id);
-        if (index === -1) {
-            return res.status(404).json({ message: "Game not found" });
-        }
-
-        // Usuń grę
-        const deletedGame = games.splice(index, 1)[0];
-
-
-        res.json({
-            message: "Game deleted successfully!",
-            deleted: deletedGame
-        });
-    } catch (error) {
-        console.error("Error deleting the game: ", error);
-        res.status(500).json({ message: "Internal server error" });
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        message: "Invalid ID value — please provide a positive integer.",
+      });
     }
-});
 
+    const index = games.findIndex((g) => g.id === id);
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const deletedGame = games.splice(index, 1)[0];
+
+    res.json({
+      message: "Game deleted successfully!",
+      deleted: deletedGame,
+    });
+  } catch (error) {
+    console.error("Error deleting the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
 
 export default router;
 ```
 
+---
 
+## Krok 2: Podpięcie routera w `src/app.ts`
 
+Zobacz, jak krótki, przejrzysty i czytelny stał się teraz nasz główny plik **`src/app.ts`**. Nie musi już importować ani `games`, ani interfejsu `Game` – jego jedynym zadaniem jest konfiguracja serwera, middleware i podpięcie routerów:
 
-### Użycie `router` w głównym pliku `app.ts`
 ```ts
-import express, {Request, Response} from 'express';
-import {games} from "./data/gamesData";
-import {Game} from "./models/game";
+import express, { Request, Response } from "express";
 import gamesRouter from "./routes/games";
-import router from "./routes/games";
 
 const app = express();
+const PORT = 3000;
 
+// Middleware globalne
 app.use(express.json());
-app.use("/games", gamesRouter) // router jako middleware
-//....
 
+// Trasa powitalna
+app.get("/", (req: Request, res: Response) => {
+  res.send("RetroGames API. Use /games to see the games.");
+});
+
+// Podpięcie routera gier jako middleware dla prefiksu /games
+app.use("/games", gamesRouter);
+
+// Obsługa nieistniejących tras (404) – zawsze na końcu!
+app.use((req: Request, res: Response) => {
+  res.status(404).json({ message: `Route ${req.method} ${req.url} not found` });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
 ```
 
+:::tip Jedna linijka i masz wersjonowanie API!
+Zauważ ogromną zaletę wydzielenia routera: jeśli kiedyś zdecydujesz się zmienić adres całego API z `/games` na `/api/v1/games`, nie musisz edytować ani jednej trasy w `src/routes/games.ts`. Wystarczy zmienić **jedną linijkę** w `src/app.ts`:
 
+```ts
+app.use("/api/v1/games", gamesRouter);
+```
+:::
 
+---
 
+## Bonus: Middleware przypisane do konkretnego routera
 
+Ponieważ `router` działa jak miniaplikacja Express, możesz rejestrować w nim middleware działające **wyłącznie** dla tras tego jednego zasobu (np. logowanie operacji tylko w dziale gier):
 
+```ts
+// W pliku src/routes/games.ts (przed definicjami tras)
+router.use((req, res, next) => {
+  console.log(`[GamesRouter] ${req.method}${req.originalUrl}`);
+  next();
+});
+```
 
+---
 
+## Testowanie po refaktoryzacji
+
+Refaktoryzacja nie zmienia zewnętrznego zachowania API – wszystkie dotychczasowe zapytania z pliku `requests/games-requests.http` (`GET /games`, `GET /games/3`, `POST /games`, `PUT /games/1`, `PATCH /games/3`, `DELETE /games/4`) powinny działać **dokładnie tak samo jak wcześniej**.
+
+Uruchom je po kolei w WebStorm HTTP Client, aby potwierdzić, że przeniesienie tras przebiegło bezbłędnie.
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Przetestuj pułapkę podwójnego prefiksu:** zmień na chwilę `router.get("/", ...)` na `router.get("/games", ...)` i wyślij `GET http://localhost:3000/games`. Zobacz, że otrzymasz `404` z naszego globalnego handlera na końcu `app.ts`, a lista gier przeniosła się pod `/games/games`. Następnie przywróć `"/"`.
+2. **Włącz wersjonowanie API:** zmień w `src/app.ts` montowanie na `app.use("/api/v1/games", gamesRouter)`, zaktualizuj `@baseUrl = http://localhost:3000/api/v1` w pliku `.http` i sprawdź wszystkie endpointy.
+3. **Dodaj drugi router (`src/routes/health.ts`):** utwórz osobny router z jedną trasą `GET /` zwracającą `{ status: "ok", uptime: process.uptime() }` i podepnij go w `src/app.ts` pod `app.use("/health", healthRouter)`.

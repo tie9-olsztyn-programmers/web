@@ -1,107 +1,281 @@
 ---
-title: Sockets i moduł `net`
+title: Sockets i moduł net
+description: Podstawy teoretyczne gniazd sieciowych (sockets), protokołu TCP, portów oraz wbudowanego modułu net w Node.js.
 ---
 
-# Sockets i modułe `net` - teoria
+# Sockets i moduł `net` – teoria
 
 ## Definicje
-### Socket
-:::info Socket
-- to kanał komunikacyjny pomiędzy dwoma komputerami lub programami.
-- Umożliwia wysyłanie i odbieranie danych w czasie rzeczywistym.
 
+### Socket (gniazdo sieciowe)
+
+:::info Socket
+- **Kanał komunikacyjny** (punkt końcowy połączenia) pomiędzy dwoma komputerami lub programami działającymi w sieci.
+- Umożliwia **dwukierunkowe** wysyłanie i odbieranie danych w czasie rzeczywistym.
+- Technicznie gniazdo identyfikuje para: **adres IP + numer portu** (np. `127.0.0.1:4000`).
 :::
 
 ### Moduł `net`
+
 :::note Moduł `net`
-- to wbudowany moduł Node.js, który służy do tworzenia socketów TCP (połączenia sieciowe między komputerami).
-- Umożliwia:
-    - tworzenie serwerów (`net.createServer()`), które nasłuchują na określonym porcie,
-    - tworzenie klientów (`net.createConnection()`), którzy łączą się z serwerem,
-    - wysyłanie i odbieranie danych w trybie dwukierunkowym i strumieniowym.
+Wbudowany moduł Node.js (nie wymaga instalacji przez `npm`), który służy do tworzenia niskopoziomowych połączeń sieciowych opartych na protokole **TCP** (oraz lokalnych połączeń **IPC**).
 
-
+Umożliwia:
+- tworzenie serwerów (`net.createServer()`), które nasłuchują na określonym porcie,
+- tworzenie klientów (`net.createConnection()`), którzy łączą się z serwerem,
+- wysyłanie i odbieranie danych w trybie dwukierunkowym i strumieniowym.
 :::
 
-### Protokuł TCP
+W Node.js obiekt `net.Socket` jest jednocześnie:
+- **`EventEmitterem`** – reaguje na zdarzenia sieciowe (np. nadejście danych, rozłączenie, błąd),
+- **strumieniem dwukierunkowym (`Duplex Stream`)** – można z niego jednocześnie czytać i do niego zapisywać.
+
+:::tip Ciekawostka
+Wbudowany w Node.js moduł `http` jest zbudowany **bezpośrednio na bazie modułu `net`**. Każde zapytanie HTTP korzysta pod spodem z socketu TCP.
+:::
+
+---
+
+#### Czym jest `Duplex Stream`?
+
+:::info Strumień dwukierunkowy (`Duplex Stream`)
+**Strumień (*Stream*)** w Node.js pozwala przesyłać dane porcjami (*chunks*) na bieżąco, zamiast ładować wszystko naraz do pamięci.
+
+**`Duplex Stream`** to strumień, który jest jednocześnie **do odczytu (`Readable`)** i **do zapisu (`Writable`)**, przy czym oba kierunki działają na **dwóch niezależnych kanałach**:
+- kanał zapisu wysyła dane w świat (`socket.write()`),
+- kanał odczytu odbiera dane z zewnątrz (`socket.on('data')`).
+
+```text
+                ┌──────────────────────────────┐
+  socket.write() ────────► [ bufor zapisu ] ────────► sieć (do drugiej strony)
+                │          net.Socket          │
+  'data' event  ◄──────── [ bufor odczytu ] ◄──────── sieć (od drugiej strony)
+                └──────────────────────────────┘
+```
+:::
+
+| Rodzaj strumienia | Co robi? | Przykład |
+| --- | --- | --- |
+| **Readable** | Tylko czyta dane | `fs.createReadStream()` |
+| **Writable** | Tylko zapisuje dane | `fs.createWriteStream()` |
+| **Duplex** | Czyta i zapisuje niezależnie w obie strony | `net.Socket` |
+| **Transform** | Specjalny `Duplex` – przetwarza dane w locie | `zlib.createGzip()` |
+
+:::note Metafora: krótkofalówka vs autostrada dwupasmowa
+- **Krótkofalówka (half-duplex):** kiedy jedna osoba mówi i trzyma przycisk, druga może tylko słuchać.
+- **Autostrada dwupasmowa (`Duplex Stream`):** ruch odbywa się w obu kierunkach jednocześnie i niezależnie – auta jadące na północ nie blokują tych jadących na południe.
+:::
+
+Ponieważ `socket` jest pełnoprawnym strumieniem, działa na nim metoda `.pipe()`. Najkrótszy możliwy serwer *echo* w Node.js wygląda tak:
+
+```js
+const net = require('net');
+
+net.createServer((socket) => {
+  // Przekieruj wszystko, co przyjdzie z części Readable, prosto do części Writable
+  socket.pipe(socket);
+}).listen(4000);
+```
+
+
+
+### Protokół TCP
 
 :::info TCP (*Transmission Control Protocol*)
-- To protokół komunikacyjny, który określa, jak dwa komputery przesyłają dane przez sieć w sposób niezawodny i uporządkowany.
-- Działa on w warstwie transportowej modelu sieciowego (OSI), nad IP (Internet Protocol).
-    - Dlatego często spotkasz nazwę: TCP/IP – czyli dwa protokoły, które razem tworzą podstawę Internetu.
+Protokół komunikacyjny, który określa, jak dwa komputery przesyłają dane przez sieć w sposób **niezawodny i uporządkowany**.
 
-Gwarantuje, że:
-- Wszystkie dane dotrą (jeśli pakiet zginie, zostanie wysłany ponownie).
-- Dane dotrą w odpowiedniej kolejności (nawet jeśli po drodze trafiły różnymi ścieżkami).
-- Nie zgubisz części danych (odbiorca dostaje dokładnie to, co wysłał nadawca).
-- Połączenie jest dwukierunkowe (obie strony mogą jednocześnie wysyłać i odbierać dane).
+Działa w **warstwie transportowej** modelu sieciowego (OSI), nad protokołem **IP** (*Internet Protocol*). Dlatego często spotkasz nazwę **TCP/IP** – to dwa fundamenty działania Internetu.
 
+TCP gwarantuje, że:
+- **Wszystkie dane dotrą** – jeśli pakiet zaginie po drodze, zostanie wysłany ponownie (retransmisja).
+- **Zachowana zostanie kolejność** – nawet jeśli pakiety trafią różnymi trasami, odbiorca złoży je w pierwotnym porządku.
+- **Dane nie będą uszkodzone** – sumy kontrolne wykrywają błędy transmisji.
+- **Połączenie jest dwukierunkowe (full-duplex)** – obie strony mogą jednocześnie wysyłać i odbierać dane.
+:::
 
-:::note metafora
+:::note Metafora: rozmowa telefoniczna
 Wyobraź sobie TCP jak rozmowę przez telefon:
-- najpierw trzeba się połączyć („halo?” – „halo, słyszę cię”),
-- rozmowa trwa, dopóki jedna strona nie odłoży słuchawki,
-- każda strona słyszy dokładnie to, co druga powiedziała — bez zgubionych słów.
-
+1. Najpierw trzeba nawiązać połączenie – tzw. **three-way handshake** (*SYN → SYN-ACK → ACK*):
+   - Klient: *„Halo, słyszysz mnie?”* (`SYN`)
+   - Serwer: *„Halo, słyszę cię! A ty mnie?”* (`SYN-ACK`)
+   - Klient: *„Tak, możemy rozmawiać.”* (`ACK`)
+2. Rozmowa trwa, dopóki jedna ze stron nie odłoży słuchawki.
+3. Każda strona słyszy dokładnie to, co powiedziała druga – w tej samej kolejności i bez zgubionych słów.
 :::
 
+#### TCP a sockety
 
-:::
-
-
-
-TCP a sockety:
 Każde połączenie TCP opiera się na gniazdach (socketach):
-- serwer nasłuchuje na jakimś porcie (np. 4000),
-- klient łączy się z tym portem,
-- połączenie TCP zapewnia stabilny kanał komunikacji.
+- serwer otwiera gniazdo i nasłuchuje na wybranym porcie (np. `4000`),
+- klient tworzy własne gniazdo i łączy się z adresem IP oraz portem serwera,
+- po nawiązaniu połączenia oba gniazda tworzą stabilny, dwukierunkowy tunel dla danych.
+
+#### Krótkie porównanie: TCP vs UDP
+
+Dla pełniejszego kontekstu warto wiedzieć, że obok TCP istnieje protokół **UDP** (*User Datagram Protocol*):
+
+| Cecha | TCP | UDP |
+| --- | --- | --- |
+| **Niezawodność** | Wysoka (potwierdzenia i retransmisje) | Brak gwarancji dostarczenia |
+| **Kolejność pakietów** | Gwarantowana | Brak gwarancji |
+| **Szybkość / narzut** | Wolniejszy (wymaga nawiązania połączenia) | Szybszy (minimalny narzut) |
+| **Typowe zastosowania** | HTTP/HTTPS, SSH, poczta, bazy danych, czaty | Gry online, wideorozmowy, streaming na żywo, DNS |
+
+---
 
 ### Port
-:::note Co to jest port?
-- Port to numer identyfikujący konkretną usługę lub aplikację działającą na komputerze w sieci.
-- Możesz myśleć o nim jak o drzwiach do konkretnego programu.
-    - Każdy komputer w sieci ma adres IP (adres budynku),
-    - a port to numer drzwi, przez które dany program przyjmuje połączenia.
 
+:::note Co to jest port?
+**Port** to liczba całkowita z zakresu od **`0` do `65535`**, identyfikująca konkretną usługę lub aplikację działającą na komputerze w sieci.
+
+Możesz myśleć o nim jak o drzwiach do konkretnego programu:
+- **Adres IP** wskazuje konkretny komputer w sieci (adres budynku).
+- **Port** wskazuje konkretny program na tym komputerze (numer pokoju).
 :::
 
-**Metafora**
-Wyobraź sobie biurowiec (komputer):
-- adres IP to adres budynku (np. `192.168.1.10`)
-- **port* to numer pokoju (np. pokój `4000`), w którym siedzi określony dział.
-- Jeśli chcesz dostarczyć wiadomość:
-    - do księgowości                            to port 21 (FTP),
-    - do sekretariatu                           to port 80 (HTTP),
-    - do działu IT                              to port 22 (SSH),
-    - do twojego własnego serwera socketowego   to np. port 4000.
+#### Metafora biurowca
 
+Wyobraź sobie komputer jako biurowiec pod adresem IP `192.168.1.10` (lub lokalnie `127.0.0.1`, czyli `localhost` – Twój własny komputer). **Port** to numer pokoju, w którym pracuje określony dział:
+
+| Dział w biurowcu (metafora) | Usługa / protokół | Domyślny port |
+| --- | --- | --- |
+| Księgowość (przesyłanie plików) | FTP | `21` |
+| Dział IT (zdalny dostęp) | SSH | `22` |
+| Sekretariat (strony WWW) | HTTP | `80` |
+| Sekretariat szyfrowany | HTTPS | `443` |
+| Twój własny serwer w Node.js | Aplikacja lokalna | np. `3000` lub `4000` |
+
+#### Zakresy portów
+
+- **`0–1023` (porty dobrze znane / systemowe):** zarezerwowane dla standardowych usług (HTTP, SSH, FTP). W systemach Linux/macOS ich użycie wymaga uprawnień administratora.
+- **`1024–49151` (porty zarejestrowane):** używane przez aplikacje użytkowników i serwery deweloperskie (np. `3000`, `4000`, `5432` dla PostgreSQL).
+- **`49152–65535` (porty dynamiczne / efemeryczne):** przydzielane automatycznie przez system operacyjny klientom nawiązującym połączenie wychodzące.
+
+---
 
 ## Jak działa socket (łopatologicznie)
-- Serwer otwiera port – czyli mówi:
-    - „Jestem dostępny na numerze 4000, możesz się połączyć”
-- Klient dzwoni pod ten numer (`port`).
-- Gdy serwer odbierze, powstaje połączenie socketowe.
-- Od teraz obie strony mogą:
-    - pisać do siebie (`socket.write()`),
-    - czytać dane, które przychodzą (`socket.on('data')`).
-- Po skończeniu rozmowy – socket się zamyka (`socket.end()`).
 
+Przebieg typowego połączenia TCP w Node.js wygląda następująco:
 
+1. **Serwer otwiera port (`server.listen(4000)`):** ogłasza w systemie – *„Jestem dostępny pod numerem 4000, czekam na połączenia”*.
+2. **Klient dzwoni pod ten numer (`net.createConnection()`):** wysyła prośbę o połączenie na adres IP i port serwera.
+3. **Serwer odbiera (`'connection'`):** powstaje aktywne połączenie socketowe po obu stronach.
+4. **Wymiana danych:** obie strony mogą równocześnie:
+   - wysyłać dane (`socket.write()`),
+   - odbierać przychodzące dane (`socket.on('data', ...)`).
+5. **Zakończenie rozmowy (`socket.end()`):** jedna ze stron zamyka kanał zapisu, druga otrzymuje zdarzenie `'end'`, a następnie połączenie zostaje całkowicie zamknięte (`'close'`).
 
-:::tip Metafora Socket jak rozmowa telefoniczna
-Wyobraź sobie:
-- `EventEmitter` to jak dzwonek telefonu — ktoś sygnalizuje, że coś się stało.
-- `Socket` to rozmowa telefoniczna:
-    - obie strony słyszą się nawzajem,
-    - mogą mówić w tym samym czasie (dwukierunkowo),
-    - dopóki nie odłożysz słuchawki (end), połączenie trwa.
+```text
+Klient                                      Serwer (nasłuchuje na porcie 4000)
+  │                                               │
+  ├─────── net.createConnection(4000) ───────────►│ (handshake TCP)
+  │◄────────── zdarzenie 'connect' ───────────────┤ zdarzenie 'connection'
+  │                                               │
+  ├─────── socket.write('Cześć!') ───────────────►│ zdarzenie 'data'
+  │◄────── socket.write('Hej, odbiorca!') ────────┤ zdarzenie 'data'
+  │                                               │
+  ├─────── socket.end() ─────────────────────────►│ zdarzenie 'end'
+  │◄────── zamknięcie połączenia ─────────────────┤ zdarzenie 'close'
+```
 
+---
 
-Późniejsze HTTP to bardziej „list”:
-    - ktoś wysyła zapytanie (`request`),
-    - druga strona odpisuje (`response`)
-    - i koniec kontaktu.
+## Najważniejsze zdarzenia i metody w module `net`
 
+| Element | Rodzaj | Zastosowanie |
+| --- | --- | --- |
+| `net.createServer(cb)` | Metoda | Tworzy serwer TCP; funkcja `cb(socket)` uruchamia się dla każdego nowego klienta. |
+| `server.listen(port)` | Metoda | Uruchamia nasłuchiwanie serwera na wskazanym porcie. |
+| `net.createConnection(opts)` | Metoda | Tworzy klienta i nawiązuje połączenie z serwerem (alias: `net.connect`). |
+| `socket.write(data)` | Metoda | Wysyła dane (tekst lub `Buffer`) do drugiej strony. |
+| `socket.end([data])` | Metoda | Grzecznie kończy połączenie (opcjonalnie wysyłając ostatnią porcję danych). |
+| `socket.destroy()` | Metoda | Natychmiastowo i siłowo zrywa połączenie (np. przy błędzie). |
+| `socket.setEncoding('utf8')` | Metoda | Sprawia, że zdarzenie `'data'` zwraca tekst (`string`) zamiast binarnego `Buffer`. |
+| `'data'` | Zdarzenie | Uruchamia się, gdy nadejdzie porcja danych. |
+| `'end'` | Zdarzenie | Druga strona zakończyła wysyłanie danych (wysłała pakiet `FIN`). |
+| `'close'` | Zdarzenie | Połączenie zostało w pełni zamknięte. |
+| `'error'` | Zdarzenie | Wystąpił błąd sieciowy (np. nagłe zerwanie połączenia, zajęty port `EADDRINUSE`). |
+
+:::warning Trzy kluczowe pułapki TCP w Node.js
+1. **Dane przychodzą jako `Buffer`:** Domyślnie `socket.on('data', chunk => ...)` dostaje surowe bajty (`Buffer`). Aby pracować z tekstem, wywołaj `chunk.toString('utf8')` lub ustaw na początku `socket.setEncoding('utf8')`.
+2. **TCP to strumień bajtów, nie wiadomości:** Dwa kolejne wywołania `socket.write('A')` i `socket.write('B')` mogą dotrzeć do odbiorcy w jednym zdarzeniu `'data'` jako `'AB'`. Z kolei jedna duża wiadomość może zostać podzielona na kilka kawałków (*chunks*). W praktyce oznacza to, że komunikaty trzeba rozdzielać np. znakiem nowej linii (`\n`) lub nagłówkiem z długością wiadomości.
+3. **Zawsze obsługuj zdarzenie `'error'`:** Jeśli klient nagle straci połączenie (np. zabity proces lub brak sieci), a na sockecie nie ma listenera `socket.on('error', ...)`, Node.js rzuci nieobsłużony wyjątek i **zamknie cały serwer**.
 :::
 
-#
+---
+
+## Minimalny przykład w kodzie
+
+### Serwer (`server.js`)
+
+```js
+const net = require('net');
+
+const server = net.createServer((socket) => {
+  console.log('Klient połączony:', socket.remoteAddress, socket.remotePort);
+  socket.setEncoding('utf8');
+
+  socket.on('data', (data) => {
+    console.log('Odebrano od klienta:', data.trim());
+    socket.write(`Echo z serwera: ${data}`);
+  });
+
+  socket.on('end', () => {
+    console.log('Klient zakończył połączenie.');
+  });
+
+  socket.on('error', (err) => {
+    console.error('Błąd socketu:', err.message);
+  });
+});
+
+server.listen(4000, () => {
+  console.log('Serwer TCP nasłuchuje na porcie 4000');
+});
+```
+
+### Klient (`client.js`)
+
+```js
+const net = require('net');
+
+const client = net.createConnection({ host: '127.0.0.1', port: 4000 }, () => {
+  console.log('Połączono z serwerem!');
+  client.write('Cześć serwerze!\n');
+});
+
+client.setEncoding('utf8');
+
+client.on('data', (data) => {
+  console.log('Odpowiedź serwera:', data.trim());
+  client.end(); // zamykamy połączenie po otrzymaniu odpowiedzi
+});
+
+client.on('error', (err) => {
+  console.error('Błąd połączenia:', err.message);
+});
+```
+
+---
+
+## Socket (TCP) vs HTTP
+
+:::tip Metafora: telefon vs list
+Wyobraź sobie różnicę między mechanizmami w Node.js:
+- **`EventEmitter`** to jak dzwonek telefonu – sygnalizuje, że coś się wydarzyło.
+- **`Socket` (TCP)** to **rozmowa telefoniczna**:
+  - obie strony słyszą się nawzajem,
+  - mogą mówić w tym samym czasie (dwukierunkowo),
+  - połączenie pozostaje otwarte, dopóki ktoś nie odłoży słuchawki (`end`).
+- **HTTP** działa bardziej jak **wymiana listów** (model żądanie–odpowiedź):
+  - klient wysyła zapytanie (`request`),
+  - serwer odsyła odpowiedź (`response`),
+  - pojedyncza wymiana się kończy (choć współczesne HTTP/1.1+ może ponownie używać tego samego połączenia TCP przez *Keep-Alive*, to nadal inicjatywa należy do klienta).
+:::
+
+| Aspekt | Surowy socket TCP (`net`) | HTTP (`http`) |
+| --- | --- | --- |
+| **Warstwa modelu sieciowego** | Warstwa transportowa | Warstwa aplikacji (działa na TCP) |
+| **Model komunikacji** | Ciągły, dwukierunkowy strumień | Żądanie (`request`) → Odpowiedź (`response`) |
+| **Format danych** | Dowolny (definiujesz własny protokół) | Ustandaryzowany (nagłówki, metody GET/POST, kody statusu) |
+| **Kto może wysłać dane pierwszy** | Zarówno klient, jak i serwer | Klient (serwer tylko odpowiada) |

@@ -1,237 +1,340 @@
 ---
-title: Moduł `events`
-
+title: Moduł events
+description: Wprowadzenie do wbudowanego modułu events w Node.js i TypeScript – klasa EventEmitter, metody on, emit, once, off oraz tworzenie własnych emiterów.
 ---
 
 # Moduł `events`
 
 ## Wprowadzenie
-- Node.js działa asynchronicznie i reaktywnie
-- wiele jego części opiera się na wydarzeniach (`events`)
-- każdy serwer, strumień czy żądanie w Expressie to właśnie `event emitter`
+
+- Node.js działa **asynchronicznie** i w architekturze **sterowanej zdarzeniami** (*event-driven*).
+- Bardzo wiele wbudowanych mechanizmów Node.js opiera się na zdarzeniach (`events`).
+- Serwery (`http.Server`, `net.Server`), gniazda sieciowe (`net.Socket`), strumienie (`Stream`), a także obiekty żądań i odpowiedzi w Expressie dziedziczą po klasie **`EventEmitter`**.
 
 :::note `event` (zdarzenie)
-- to sygnał, że coś się stało - np:
-    - zakończono odczyt pliku,
-    - kliknięto przycisk,
-    - odebrano wiadomość,
-    - ...
-- ktoś zdarzenie nadaje (`emit`), a ktoś inny subskrybuje (`on`).
-- mała metafora `event` jest jak :
-    - batuta dyrygenta podniesiona do góry (rozpoczęcie koncertu)
-    - komenda podczas spektaklu "Kurtyna w górę!"
-    - warczenie psa, aby się do niego nie zbliżać
+- Sygnał informujący, że w aplikacji coś się wydarzyło – na przykład:
+  - zakończono odczyt pliku,
+  - nawiązano nowe połączenie sieciowe,
+  - odebrano wiadomość od klienta.
+- Jeden fragment kodu zdarzenie **nadaje** (`emit`), a inny je **subskrybuje** i reaguje (`on`).
 
+**Mała metafora – `event` jest jak:**
+- ruch batuty dyrygenta w górę (sygnał rozpoczęcia koncertu),
+- komenda podczas spektaklu: *„Kurtyna w górę!”*,
+- warczenie psa (sygnał ostrzegawczy: *„nie podchodź”*).
 :::
 
 :::info `EventEmitter`
-- obiekt, który potrafi
-    - **emitować**
-    - **nasłuchiwać** zdarzenia
-- mała metafora - `EventEmitter` jest jak:
-    - dyrygent w orkiestrze ("steruje" pracą muzyków)
-    - reżyser podczas spektaklu
-    - pies (może warczeć, cieszyć się, pilnować - czyli emitować różne zdarzenia)
+Obiekt, który potrafi jednocześnie:
+- **emitować** zdarzenia (wysyłać sygnał),
+- **nasłuchiwać** na zdarzenia (rejestrować funkcje reagujące na sygnał).
 
+**Mała metafora – `EventEmitter` jest jak:**
+- dyrygent w orkiestrze (wydaje sygnały, na które reagują muzycy),
+- reżyser podczas spektaklu,
+- pies (może warczeć, cieszyć się, szczekać – czyli emitować różne rodzaje zdarzeń).
 :::
 
-## Projekt
-- WebStorm
-- New Project -> TypeScript
-- doinstalujemy:
-    - typy: `npm install --save-dev @types/node`
-    - ts-node: `npm install --save-dev ts-node`
-- przechodzimy do folderu `src` przez `cd src`
-- uruchamiamy aplikację `ts-node index.ts`
+---
 
-### Pierwszy przykład - "Widziałem ufo"
-```ts
-import {EventEmitter} from "events";
+## Przygotowanie projektu
 
-const emitter = new EventEmitter();
+1. W **WebStorm** utwórz nowy projekt: **New Project → TypeScript**.
+2. Zainstaluj pakiety deweloperskie (typy dla Node.js oraz `ts-node`):
 
-// nasłuchiwanie
-emitter.on("ufo leci", () => {
-    console.log("Chyba widziałem ufo");
-})
-
-// emitowanie (wywołujemy zdarzenie)
-emitter.emit("ufo leci");
-
-
+```bash
+npm install --save-dev typescript ts-node @types/node
 ```
 
-### Drugi przykład - "Widzieli ufo"
-Zdarzenie z parametrami i nasłuchiwaczami
+3. Przejdź do folderu `src` i uruchom aplikację (z `npx`, jeśli nie masz `ts-node` zainstalowanego globalnie):
 
-#### Wiele sygnałóœ, jedna reakcja
+```bash
+cd src
+npx ts-node index.ts
+```
+
+---
+
+## Pierwszy przykład – „Widziałem UFO”
 
 ```ts
-import {EventEmitter} from "events";
+import { EventEmitter } from "node:events";
 
 const emitter = new EventEmitter();
 
-// nasłuchiwanie
-emitter.on("ufo leci", (name: string) => {
-    console.log(`Chyba widziałem ufo [zgłasza ${name}]`);
-})
+// 1. Nasłuchiwanie (rejestracja reakcji na zdarzenie)
+emitter.on("ufo leci", () => {
+  console.log("Chyba widziałem UFO!");
+});
 
-// wywołanie zdarzenia
+// 2. Emitowanie (wywołanie zdarzenia)
+emitter.emit("ufo leci");
+```
+
+**Wynik:**
+
+```text
+Chyba widziałem UFO!
+```
+
+:::warning Kolejność ma znaczenie!
+Nasłuchiwacz (`emitter.on(...)`) musi zostać zarejestrowany **przed** wywołaniem `emitter.emit(...)`. Jeśli wyemitujesz zdarzenie wcześniej, nikt jeszcze go nie słucha i sygnał przepadnie bez śladu.
+:::
+
+---
+
+## Drugi przykład – „Widzieli UFO”
+
+Zdarzenia mogą przekazywać **parametry** (dowolną liczbę argumentów) oraz mieć wielu nasłuchiwaczy (*listeners*).
+
+### Wiele sygnałów, jedna reakcja
+
+```ts
+import { EventEmitter } from "node:events";
+
+const emitter = new EventEmitter();
+
+// Nasłuchiwanie z parametrem
+emitter.on("ufo leci", (name: string) => {
+  console.log(`Chyba widziałem UFO [zgłasza ${name}]`);
+});
+
+// Wielokrotne wywołanie tego samego zdarzenia z różnymi danymi
 emitter.emit("ufo leci", "Szymon");
 emitter.emit("ufo leci", "Genowefa");
-emitter.emit("ufo leci", "Molder")
-
-```
-wynik
-```
-Chyba widziałem ufo [zgłasza Szymon]
-Chyba widziałem ufo [zgłasza Genowefa]
-Chyba widziałem ufo [zgłasza Molder]
+emitter.emit("ufo leci", "Mulder");
 ```
 
-#### Jeden sygnał, wiele reakcji
+**Wynik:**
+
+```text
+Chyba widziałem UFO [zgłasza Szymon]
+Chyba widziałem UFO [zgłasza Genowefa]
+Chyba widziałem UFO [zgłasza Mulder]
+```
+
+### Jeden sygnał, wiele reakcji
+
+Na to samo zdarzenie można podpiąć dowolną liczbę niezależnych funkcji. Node.js uruchamia je **synchronicznie, dokładnie w kolejności ich rejestracji**:
+
 ```ts
-import {EventEmitter} from "events";
+import { EventEmitter } from "node:events";
 
 const emitter = new EventEmitter();
 
-// nasłuchiwanie
+// Wielu słuchaczy nasłuchujących na to samo zdarzenie
 emitter.on("ufo leci", (name: string) => {
-    console.log(`Chyba widziałem ufo [zgłasza ${name}]`);
-})
+  console.log(`Chyba widziałem UFO [zgłasza ${name}]`);
+});
 
 emitter.on("ufo leci", () => {
-    console.log(`Wyr, brum, wyr`);
-})
+  console.log("Wyr, brum, wyr");
+});
 
 emitter.on("ufo leci", () => {
-    console.log(`Wzzzziiii`);
-})
+  console.log("Wzzzziiii");
+});
 
 emitter.on("ufo leci", () => {
-    console.log(`SSSssssYYyyy`);
-})
+  console.log("SSSssssYYyyy");
+});
 
-// wywołanie zdarzenia
+// Jedno wywołanie uruchamia wszystkich słuchaczy po kolei
 emitter.emit("ufo leci", "Mieszko I");
+```
 
-```
-wynik:
-```
-Chyba widziałem ufo [zgłasza Mieszko I]
+**Wynik:**
+
+```text
+Chyba widziałem UFO [zgłasza Mieszko I]
 Wyr, brum, wyr
 Wzzzziiii
 SSSssssYYyyy
 ```
 
+### Tylko jeden świadek UFO – `once`
 
-#### Tylko jeden świadek ufo - `once`
+Metoda `.once()` rejestruje słuchacza, który wykona się **dokładnie raz**, a następnie zostanie automatycznie usunięty:
+
 ```ts
-import {EventEmitter} from "events";
+import { EventEmitter } from "node:events";
 
 const emitter = new EventEmitter();
 
-// nasłuchiwanie
 emitter.once("ufo leci", (name: string) => {
-    console.log(`Chyba widziałem ufo [zgłasza ${name}]`);
-})
+  console.log(`Chyba widziałem UFO [zgłasza ${name}]`);
+});
 
 emitter.emit("ufo leci", "Anatolia");
-emitter.emit("ufo leci", "Pomścibor"); // to się nie wykona
-```
-wynik
-```
-Chyba widziałem ufo [zgłasza Anatolia]
+emitter.emit("ufo leci", "Pomścibor"); // to się już nie wykona
 ```
 
-#### Usuwanie niewygodnych świadków - `off`
-```typescript
-import {EventEmitter} from "events";
+**Wynik:**
+
+```text
+Chyba widziałem UFO [zgłasza Anatolia]
+```
+
+### Usuwanie niewygodnych świadków – `off`
+
+Metoda `.off()` (alias dla `.removeListener()`) pozwala wyrejestrować wybraną funkcję nasłuchującą:
+
+```ts
+import { EventEmitter } from "node:events";
 
 const emitter = new EventEmitter();
 
+// Zapisujemy funkcję do zmiennej, aby móc ją później usunąć
 const swiadek = (name: string) => {
-console.log(`UFO się pojawiło [ zgłasza ${name}]`)
-}
+  console.log(`UFO się pojawiło [zgłasza ${name}]`);
+};
 
-// nasłuchiwanie
 emitter.on("ufo leci", swiadek);
 
 emitter.emit("ufo leci", "Młodziad");
 
+// Usuwamy konkretnego słuchacza
 emitter.off("ufo leci", swiadek);
 
-
 emitter.emit("ufo leci", "Nieluba"); // brak odnotowanego zgłoszenia
-
 ```
 
+**Wynik:**
 
+```text
+UFO się pojawiło [zgłasza Młodziad]
+```
 
-## Własny emiter - MissionCtronl
-```typescript
-import {EventEmitter} from "events";
+:::warning Dlaczego funkcja `swiadek` musi być w zmiennej?
+Metoda `emitter.off(event, listener)` szuka **dokładnie tej samej referencji funkcji** w pamięci. Taki zapis **nie zadziała**:
 
-class MissionControl extends EventEmitter{
-    startMission(){
-        console.log("Mission started");
-        this.emit("launch")
-    }
+```ts
+// ŹLE – to dwie różne funkcje anonimowe w pamięci!
+emitter.on("ufo leci", (name: string) => console.log(name));
+emitter.off("ufo leci", (name: string) => console.log(name)); // nie usunie słuchacza!
+```
 
-    abortMission(){
-        console.log("Error! Mission aborted")
-        this.emit("abort")
-    }
+Jeśli chcesz usunąć *wszystkich* słuchaczy przypisanych do danego zdarzenia bez pamiętania ich referencji, użyj `emitter.removeAllListeners("ufo leci")`.
+:::
+
+---
+
+## Własny emiter – `MissionControl`
+
+W prawdziwych aplikacjach rzadko używa się „gołego” `new EventEmitter()`. Zazwyczaj tworzy się **własną klasę dziedziczącą po `EventEmitter`** (`extends EventEmitter`), która łączy logikę domenową z emitowaniem zdarzeń:
+
+```ts
+import { EventEmitter } from "node:events";
+
+class MissionControl extends EventEmitter {
+  startMission() {
+    console.log("Mission started");
+    this.emit("launch");
+  }
+
+  abortMission() {
+    console.log("Error! Mission aborted");
+    this.emit("abort");
+  }
 }
 
+const mission = new MissionControl();
 
-const mission = new MissionControl()
+mission.on("launch", () => console.log("Engines started"));
+mission.on("abort", () => console.log("Engines stopped"));
 
-mission.on("launch", () => console.log("Engines started"))
-mission.on("abort", () => console.log("Engines stopped"))
-
-mission.startMission()
-mission.abortMission()
-
+mission.startMission();
+mission.abortMission();
 ```
 
-## Radio międzygalaktyczne
-- `radio.broadcast()` nadanie sygnału (`emit`),
-- `radio.on("alert")` subskrypcja wiadomości (`on`),
-- `alert` nazwa kanału komunikacyjnego (`event name`).
+**Wynik:**
 
-```typescript
-import {EventEmitter} from "events";
+```text
+Mission started
+Engines started
+Error! Mission aborted
+Engines stopped
+```
 
-class InterGalacticRadio extends EventEmitter{
-    broadcast(event: string, message: string){
-        console.log(`IRG with message ${message}`);
-        this.emit(event, message);
-    }
+---
+
+## Radio międzygalaktyczne – `InterGalacticRadio`
+
+W tym przykładzie emiter przesyła dodatkowo treść komunikatu na wybrany kanał:
+- `radio.broadcast(event, message)` – nadaje sygnał (`emit`),
+- `radio.on("alert", handler)` – subskrybuje dany kanał (`on`),
+- `"alert"` – nazwa kanału komunikacyjnego (*event name*).
+
+```ts
+import { EventEmitter } from "node:events";
+
+class InterGalacticRadio extends EventEmitter {
+  broadcast(event: string, message: string) {
+    console.log(`[IGR] Broadcasting on "${event}": ${message}`);
+    this.emit(event, message);
+  }
 }
 
-const radio = new InterGalacticRadio()
+const radio = new InterGalacticRadio();
 
-// słuchacze
-radio.on(
-    "alert",
-    (message) => console.log(`Pilot received alert: ${message}`))
-radio.on(
-    "alert",
-    (message)=> console.log(`The planet X34/d rcseived alert: ${message}`))
+// Słuchacze na kanale "alert"
+radio.on("alert", (message: string) => {
+  console.log(`Pilot received alert: ${message}`);
+});
 
-//nadanie sygnału
-radio.broadcast("alert", "Imperial fleet detected!")
+radio.on("alert", (message: string) => {
+  console.log(`The planet X34/d received alert: ${message}`);
+});
 
+// Nadanie sygnału
+radio.broadcast("alert", "Imperial fleet detected!");
 ```
 
+**Wynik:**
 
+```text
+[IGR] Broadcasting on "alert": Imperial fleet detected!
+Pilot received alert: Imperial fleet detected!
+The planet X34/d received alert: Imperial fleet detected!
+```
 
+---
 
+## Zdarzenie specjalne: `"error"`
 
+:::danger Wyjątkowa zasada dla zdarzenia `"error"`
+W Node.js nazwa zdarzenia **`"error"`** ma specjalne znaczenie. Jeśli `EventEmitter` wyemituje zdarzenie `"error"`, a nikt wcześniej nie zarejestrował dla niego nasłuchiwacza (`emitter.on("error", ...)`), **Node.js rzuci nieobsłużony wyjątek i natychmiast zatrzyma całą aplikację**.
 
+To dokładnie ten sam mechanizm, przez który w modułach `net` i `http` zawsze należy obsługiwać zdarzenie `"error"`.
 
+```ts
+const emitter = new EventEmitter();
 
+emitter.on("error", (err: Error) => {
+  console.error("Przechwycono błąd:", err.message);
+});
 
+emitter.emit("error", new Error("Awaria hipernapędu!"));
+```
+:::
 
+---
 
+## Ściągawka metod `EventEmitter`
+
+| Metoda | Działanie |
+| --- | --- |
+| `on(event, fn)` | Rejestruje słuchacza uruchamianego przy każdym wystąpieniu `event` (alias: `addListener`). |
+| `once(event, fn)` | Rejestruje słuchacza, który uruchomi się tylko raz, a potem sam się usunie. |
+| `emit(event, ...args)` | Wywołuje (synchronicznie) wszystkich słuchaczy danego zdarzenia i przekazuje argumenty. |
+| `off(event, fn)` | Usuwa konkretnego słuchacza (alias: `removeListener`). |
+| `removeAllListeners([event])` | Usuwa wszystkich słuchaczy danego zdarzenia (lub wszystkich zdarzeń, jeśli brak argumentu). |
+| `listenerCount(event)` | Zwraca liczbę aktualnie zarejestrowanych słuchaczy dla zdarzenia `event`. |
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Dodaj drugi kanał w `InterGalacticRadio`:** podepnij słuchacza na kanał `"news"` i wywołaj `radio.broadcast("news", "Nowa kantyna na Tatooine!")`. Sprawdź, czy odbiorcy kanału `"alert"` dostaną tę wiadomość.
+2. **Sprawdź kolejność i `emit` przed `on`:** przenieś `emitter.emit("ufo leci")` nad `emitter.on("ufo leci", ...)` w pierwszym przykładzie i zobacz, co się wypisze.
+3. **Przetestuj zdarzenie `"error"`:** wywołaj `mission.emit("error", new Error("Brak paliwa"))` najpierw bez nasłuchiwacza `mission.on("error", ...)`, a potem z nim.

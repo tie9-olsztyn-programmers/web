@@ -1,41 +1,28 @@
 ---
-title: Interfejsy
+title: Interfejsy w TypeScript
 ---
 
-# Interfejsy
-## Definicja
-:::info Interfejs (*interface*)
-- definiuje kontrakt (strukturę), jaką musi spełniać obiekt, funkcja lub klasa,
-- pomaga w zapewnieniu spójności kodu,
-- nie ma implementacji (to nie klasy),
-- są kluczowe w dużych projektach, gdzie wiele części kodu musi pasować do siebie.
+# Interfejsy w TypeScript
 
+:::tip Po co w ogóle interfejsy?
+Wyobraź sobie port **USB-C**. Nie obchodzi Cię, czy podłączasz ładowarkę, pendrive’a czy monitor, ani jaka firma go wyprodukowała. Ważne, że urządzenie **spełnia standard wtyczki USB-C** — wtedy wszystko do siebie pasuje.
+
+W TypeScript takim standardem jest **interfejs (`interface`)**. Określa on „kształt” danych albo zestaw umiejętności, jakie musi posiadać obiekt lub klasa, aby bezbłędnie współpracować z resztą programu.
 :::
 
-## Syntaktyka
-Interfejs definiujemy za pomocą słowa kluczowego `interface`, po którym podajemy nazwę (*PascalCase*).
+:::info Czym jest interfejs (*interface*)?
+- Definiuje **kontrakt (strukturę)**, jaką musi spełniać obiekt, funkcja lub klasa.
+- **Nie zawiera implementacji** (nie pisze się w nim ciał metod ani logiki).
+- **Istnieje wyłącznie w TypeScript** — po kompilacji do JavaScript interfejsy całkowicie znikają (nie zajmują pamięci i nie spowalniają programu).
+- Jest fundamentem większych projektów i pracy zespołowej: jedna osoba może napisać kontrakt, a druga na jego podstawie buduje resztę kodu.
+:::
 
-```ts
-interface Osoba {
-  imie: string;
-  wiek: number;
-}
+---
 
-// Użycie interfejsu jako typu
-const osoba: Osoba = {
-  imie: "Anna",
-  wiek: 25
-};
+## 1. Składnia — interfejs jako „kształt” obiektu
 
-console.log(`Imię: ${osoba.imie}, Wiek: ${osoba.wiek}`);
+Interfejs definiujemy słowem kluczowym `interface`, a jego nazwę zapisujemy w **PascalCase** (np. `Student`, `Game`, `UserProfile`).
 
-```
-Wyjaśnienie:
-- obiekt musi dokładnie pasować do interfejsu
-- nie więcej, nie mniej właściwości
-- pojawi się błąd, jeśli zdefiniujesz obiekt np. bez wiek.
-
-## Interfejs jako "kształt" obiektu
 ```ts
 interface Student {
   name: string;
@@ -49,56 +36,60 @@ const s1: Student = {
   points: 10,
 };
 
-// błąd – nie ma githubNick
+// ❌ Błąd kompilacji – brakuje wymaganego pola 'githubNick'
 const s2: Student = {
   name: "Bartek",
   points: 5,
 };
 ```
 
-## Pola opcjonalne `?`
-```ts
-interface Adres {
-  ulica: string;
-  numer: number;
-  miasto?: string;  // Opcjonalna
-}
+Kiedy przypisujesz literał obiektowy (`{ ... }`) do zmiennej o typie interfejsu, obiekt musi zawierać **wszystkie wymagane pola** odpowiedniego typu i nie może mieć przypadkowych, nieznanych właściwości (TypeScript od razu wyłapie np. literówkę `poinst: 10`).
 
-const adres1: Adres = { ulica: "Główna", numer: 10 };  // OK, bez miasta
-const adres2: Adres = { ulica: "Boczna", numer: 5, miasto: "Warszawa" };  // OK
-```
+---
+
+## 2. Pola opcjonalne (`?`) i tylko do odczytu (`readonly`)
+
+Nie każde pole musi być zawsze podane, a niektóre wartości nie powinny się nigdy zmieniać po utworzeniu obiektu.
+
+- **`?`** — pole opcjonalne (może istnieć, ale nie musi),
+- **`readonly`** — pole tylko do odczytu (można je ustawić tylko raz przy tworzeniu obiektu).
 
 ```ts
 interface Game {
+  readonly id: number; // nie można zmienić po utworzeniu
   title: string;
   platform: string;
-  rating?: number; // może być, ale nie musi
+  rating?: number;     // pole opcjonalne
 }
 
 const g1: Game = {
+  id: 1,
   title: "Dune II",
   platform: "PC",
 };
 
 const g2: Game = {
+  id: 2,
   title: "The Legend of Zelda",
   platform: "NES",
   rating: 10,
 };
+
+// ❌ Błąd: Cannot assign to 'id' because it is a read-only property.
+// g1.id = 99;
 ```
 
-## Właściowść tylko do odczytu `readonly`
-```ts
-interface Punkt {
-  readonly x: number;
-  readonly y: number;
-}
+:::warning Uwaga na pola opcjonalne przy odczycie
+Ponieważ `rating?` może mieć wartość `undefined`, przed wykonaniem na nim operacji sprawdź, czy zostało podane (np. `game.rating ?? "Brak oceny"`).
+:::
 
-const punkt: Punkt = { x: 1, y: 2 };
-// punkt.x = 3;  // Błąd: readonly
-```
+---
 
-## Interfejs w funkcji
+## 3. Interfejsy w funkcjach
+
+### A) Interfejs jako typ parametru funkcji
+Zamiast przekazywać do funkcji 5 osobnych argumentów, przekazujemy jeden dobrze otypowany obiekt:
+
 ```ts
 interface RetroGame {
   title: string;
@@ -108,7 +99,7 @@ interface RetroGame {
 
 function printGame(game: RetroGame): void {
   console.log(
-    `"${game.title}" on ${game.platform} has rating ${game.rating}/10`
+    `"${game.title}" (${game.platform}) – ocena: ${game.rating}/10`
   );
 }
 
@@ -118,37 +109,52 @@ const game: RetroGame = {
   rating: 9,
 };
 
-printGame(game); // działa
+printGame(game); // "Boulder Dash" (C64) – ocena: 9/10
 ```
+
+### B) Interfejs jako sygnatura (kształt) samej funkcji
+Interfejs może również opisywać, jakie argumenty przyjmuje funkcja i jaki typ zwraca:
 
 ```ts
-interface DodajFunkcja {
-  (a: number, b: number): number;  // Sygnatura: dwa argumenty number, zwrot number
+interface MathOperation {
+  (a: number, b: number): number;
 }
 
-const dodaj: DodajFunkcja = (x, y) => x + y;
-console.log(dodaj(2, 3));  // 5
+const add: MathOperation = (x, y) => x + y;
+const multiply: MathOperation = (x, y) => x * y;
+
+console.log(add(2, 3));      // 5
+console.log(multiply(2, 3)); // 6
 ```
 
-## Interfejsy w klasach
-- Klasy mogą **implementować** interfejsy za pomocą implements.
-- Klasa musi spełniać kontrakt interfejsu.
+---
+
+## 4. Rozszerzanie interfejsów (`extends`)
+
+Interfejsy mogą dziedziczyć po innych interfejsach za pomocą słowa kluczowego `extends`. Pozwala to budować bardziej szczegółowe kontrakty bez powtarzania tych samych pól:
 
 ```ts
-interface Latajacy {
-  lataj(): void;
+interface Entity {
+  readonly id: number;
 }
 
-class Ptak implements Latajacy {
-  lataj() {
-    console.log("Ptak leci!");
-  }
+interface Player extends Entity {
+  nick: string;
+  score: number;
 }
 
-const ptak = new Ptak();
-ptak.lataj();  // OK
+const player: Player = {
+  id: 101,
+  nick: "Shadow",
+  score: 1200,
+};
 ```
 
+---
+
+## 5. Interfejsy w klasach (`implements`)
+
+Klasy mogą **implementować** interfejs za pomocą słowa kluczowego `implements`. To formalna obietnica: *„ta klasa na pewno posiada wszystkie pola i metody wymagane przez interfejs”*.
 
 ```ts
 interface HasSummary {
@@ -163,25 +169,21 @@ class Book implements HasSummary {
   ) {}
 
   getSummary(): string {
-    return `"${this.title}" by ${this.author} (${this.year})`;
+    return `"${this.title}" – ${this.author} (${this.year})`;
   }
 }
 
-const b = new Book("Dune", "Frank Herbert", 1965);
-console.log(b.getSummary());
+const book = new Book("Dune", "Frank Herbert", 1965);
+console.log(book.getSummary());
 
-
-// tak klasa generuje błąd
-class BrokenBook implements HasSummary {
-  // błąd: Class 'BrokenBook' incorrectly implements interface 'HasSummary'.
-  //         Property 'getSummary' is missing...
-}
-
-
+// ❌ Ta klasa generuje błąd kompilacji:
+// Class 'BrokenBook' incorrectly implements interface 'HasSummary'.
+// Property 'getSummary' is missing in type 'BrokenBook'.
+class BrokenBook implements HasSummary {}
 ```
 
-## Klasa może implementować wiele interfejsów
-Interfejsy to swoiste role, jakie może spełniać obiekt danej klasy.
+### Jedna klasa może implementować wiele interfejsów
+W przeciwieństwie do dziedziczenia klas (klasa może dziedziczyć tylko po jednej klasie bazowej), klasa może implementować **dowolną liczbę interfejsów**. Interfejsy działają tu jak **role / umiejętności** obiektu:
 
 ```ts
 interface CanCastSpell {
@@ -202,37 +204,103 @@ class Wizard implements CanCastSpell, CanTakeDamage {
   ) {}
 
   castSpell(spellName: string): void {
-    if (this.mana <= 0) {
-      console.log(`${this.name} has no mana.`);
+    const spellCost = 10;
+    if (this.mana < spellCost) {
+      console.log(`${this.name} nie ma wystarczająco many!`);
       return;
     }
-    this.mana -= 10;
-    console.log(`${this.name} casts ${spellName}. Mana: ${this.mana}`);
+    this.mana -= spellCost;
+    console.log(`${this.name} rzuca zaklęcie ${spellName}. Mana: ${this.mana}`);
   }
 
   takeDamage(amount: number): void {
-    this.hp -= amount;
-    console.log(`${this.name} takes ${amount} damage. HP: ${this.hp}`);
+    this.hp = Math.max(0, this.hp - amount);
+    console.log(`${this.name} otrzymuje ${amount} obrażeń. HP: ${this.hp}`);
   }
 }
 
+const gandalf = new Wizard("Gandalf", 100, 25);
+gandalf.castSpell("Fireball");
+gandalf.takeDamage(30);
 ```
 
+---
 
+## 6. Interfejs vs Model — jaka jest różnica?
 
+W prawdziwych projektach TypeScript (np. z podziałem na foldery `src/interfaces/` oraz `src/models/`) bardzo często pojawia się pytanie: **kiedy stworzyć interfejs, a kiedy model?**
 
+:::tip Prosta analogia
+- **Interfejs** to **plan architektoniczny** (rysunek na papierze) — opisuje wymiary i wymagania, ale nie możesz w nim zamieszkać.
+- **Model** to **zbudowany dom** — konkretny obiekt istniejący w pamięci programu, w którym zachodzą realne działania (walidacja, obliczenia, zmiana stanu).
+:::
 
+### Najważniejsze różnice
 
+| Cecha | Interfejs (`interface`) | Model (zwykle `class` domenowa) |
+| :--- | :--- | :--- |
+| **Główna rola** | Kontrakt — opisuje **CO** obiekt ma zawierać lub potrafić. | Byt domenowy — implementuje **JAK** obiekt działa w aplikacji. |
+| **Logika i walidacja** | Brak (same sygnatury pól i metod). | Zawiera konstruktor, walidację danych, metody i enkapsulację (`private`, `protected`). |
+| **Tworzenie instancji (`new`)** | Nie można (`new IPlayer()` to błąd). | Można tworzyć obiekty (`new Player(...)`). |
+| **Istnienie po kompilacji do JS** | Znika całkowicie (tylko kontrola typów). | Istnieje w czasie działania programu (runtime). |
+| **Kiedy używać?** | Do typowania danych (np. JSON z API), parametrów funkcji, kontraktów dla serwisów i klas. | Gdy obiekt ma własne zachowanie, stan, reguły biznesowe lub wymaga inicjalizacji w konstruktorze. |
 
+### Jak współpracują razem w projekcie?
 
+Najczystsze podejście polega na tym, że **interfejs definiuje kontrakt**, a **klasa modelu ten kontrakt implementuje**:
 
+`src/interfaces/IPlayer.ts` *(kontrakt — tylko opis)*
+```ts
+export interface IPlayer {
+  readonly nick: string;
+  score: number;
+  addPoints(points: number): void;
+}
+```
 
+`src/models/Player.ts` *(model — konkretna klasa z logiką i walidacją)*
+```ts
+import type { IPlayer } from "../interfaces/IPlayer";
 
+export class Player implements IPlayer {
+  public score: number;
 
+  constructor(
+    public readonly nick: string,
+    initialScore: number = 0
+  ) {
+    if (nick.trim().length === 0) {
+      throw new Error("Nick gracza nie może być pusty.");
+    }
+    this.score = Math.max(0, initialScore);
+  }
 
+  addPoints(points: number): void {
+    if (points <= 0) {
+      return;
+    }
+    this.score += points;
+  }
+}
+```
 
+> **Uwaga:** Czasem w prostych aplikacjach bez klas (np. przy odczycie danych z bazy lub API) słowem *model* określa się sam plik z typem danych (np. `models/student.model.ts`). W programowaniu obiektowym w TypeScript warto jednak jasno rozdzielać: **interfejs = kontrakt/kształt**, **model (klasa) = konkretny obiekt ze stanem i zachowaniem**.
 
+---
 
+## 7. Najczęstsze błędy
 
+:::danger Na co uważać przy pracy z interfejsami?
+1. **Próba utworzenia obiektu z interfejsu:** `const p = new PlayerInterface()` nie zadziała — interfejs nie jest klasą i nie ma konstruktora.
+2. **Mylenie `extends` i `implements`:**
+   - interfejs rozszerza inny interfejs → `interface A extends B`,
+   - klasa realizuje interfejs → `class X implements A`.
+3. **Sprawdzanie interfejsu przez `instanceof`:** warunek `if (obj instanceof Student)` rzuci błąd, ponieważ interfejs `Student` nie istnieje po kompilacji do JavaScript. Operator `instanceof` działa wyłącznie z klasami.
+:::
 
+---
 
+## 8. Zadania do przećwiczenia
+
+1. **System uprawnień:** Utwórz interfejs `Identifiable` z polem `readonly id: number` oraz dziedziczący po nim interfejs `UserAccount` z polami `login: string`, `email: string` oraz opcjonalnym `avatarUrl?: string`. Napisz funkcję `displayUser(user: UserAccount): void`, która wyświetla dane użytkownika (a gdy brak `avatarUrl`, wypisuje `"Domyślny awatar"`).
+2. **Interfejs + Model (RPG):** Dopisz trzeci interfejs `CanHeal` z metodą `heal(amount: number): void`. Utwórz klasę modelu `Paladin`, która implementuje `CanTakeDamage` oraz `CanHeal`, dbając o to, aby HP paladyna nie mogło spaść poniżej `0` ani przekroczyć jego maksymalnego zdrowia (`maxHp`).

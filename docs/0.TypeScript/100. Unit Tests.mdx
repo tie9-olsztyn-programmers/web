@@ -1,0 +1,238 @@
+---
+title: Testy jednostkowe w TypeScript
+---
+
+# Testy jednostkowe w TypeScript
+
+:::tip Po co w ogóle pisać testy automatyczne?
+Wyobraź sobie, że właśnie napisałeś aplikację konsolową z menu na 8 opcji. Zmieniasz jedną linijkę w liczeniu punktów i chcesz sprawdzić, czy wszystko nadal działa.
+- **Bez testów:** uruchamiasz program, przeklikujesz ręcznie menu, wpisujesz 10 graczy, dodajesz mecz, sprawdzasz tabelę… i tracisz 5 minut po każdej drobnej poprawce.
+- **Z testami:** wpisujesz w terminalu `npm test` i w **pół sekundy** wiesz, czy wszystkie kluczowe funkcje dalej działają poprawnie.
+
+Testy to „siatka bezpieczeństwa” — chronią przed przypadkowym zepsuciem działającego kodu (tzw. **regresją**), szczególnie podczas pracy w parach.
+:::
+
+:::info Czym jest test jednostkowy (*unit test*)?
+- To krótki fragment kodu, który automatycznie sprawdza działanie **jednej małej części programu** (np. pojedynczej funkcji lub metody w klasie).
+- Nie testuje menu w konsoli ani `console.log` — sprawdza **logikę** (czy funkcja zwraca dobry wynik albo poprawnie reaguje na błędne dane).
+- Powinien być **szybki**, **powtarzalny** i **niezależny** od innych testów.
+:::
+
+---
+
+## 1. Konfiguracja — najprostszy sposób (`node:test`)
+
+Nie musisz instalować ciężkich frameworków (jak Jest czy Mocha). Nowoczesny Node.js (wersja 20+) ma **wbudowany system testów** (`node:test`) oraz moduł do sprawdzania wyników (`node:assert/strict`).
+
+Wystarczy, że w `package.json` masz skrypt uruchomieniowy z `tsx`:
+
+```json
+{
+  "scripts": {
+    "test": "tsx --test"
+  }
+}
+```
+
+### Zasady nazewnictwa i uruchamiania
+- Pliki z testami umieszczaj w folderze `src/tests/` i kończ ich nazwę na **`.test.ts`** (np. `src/tests/player.test.ts`).
+- Polecenie `npm test` automatycznie znajdzie wszystkie pliki `*.test.ts` w projekcie i je uruchomi.
+
+---
+
+## 2. Pierwszy test i wzorzec AAA
+
+Do organizowania testów służą dwie funkcje z `node:test`:
+- **`describe("Nazwa grupy", () => { ... })`** — grupuje powiązane testy (np. wszystkie testy jednej klasy).
+- **`it("powinien zrobić X", () => { ... })`** — definiuje pojedynczy przypadek testowy.
+
+Każdy dobry test piszemy według prostego schematu **AAA**:
+1. **Arrange (Przygotuj)** — utwórz dane wejściowe lub obiekt klasy.
+2. **Act (Wykonaj)** — wywołaj testowaną funkcję lub metodę.
+3. **Assert (Sprawdź)** — porównaj otrzymany wynik z oczekiwanym.
+
+### Przykład: test prostej funkcji
+
+`src/utils/scoring.ts`
+```ts
+export function calculateMatchPoints(wins: number, draws: number): number {
+  return wins * 3 + draws * 1;
+}
+```
+
+`src/tests/scoring.test.ts`
+```ts
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { calculateMatchPoints } from "../utils/scoring";
+
+describe("calculateMatchPoints", () => {
+  it("powinien poprawnie policzyć punkty za wygrane i remisy", () => {
+    // Arrange (Przygotuj)
+    const wins = 2;
+    const draws = 1;
+
+    // Act (Wykonaj)
+    const result = calculateMatchPoints(wins, draws);
+
+    // Assert (Sprawdź)
+    assert.equal(result, 7);
+  });
+
+  it("powinien zwrócić 0 dla braku wygranych i remisów", () => {
+    const result = calculateMatchPoints(0, 0);
+    assert.equal(result, 0);
+  });
+});
+```
+
+Uruchamiamy testy w terminalu:
+
+```bash
+npm test
+```
+
+Przykładowy wynik w konsoli:
+```text
+▶ calculateMatchPoints
+  ✔ powinien poprawnie policzyć punkty za wygrane i remisy (1.2ms)
+  ✔ powinien zwrócić 0 dla braku wygranych i remisów (0.3ms)
+✔ calculateMatchPoints (2.1ms)
+```
+
+---
+
+## 3. Najważniejsze asercje (`node:assert/strict`)
+
+Asercja to warunek, który musi być prawdziwy, aby test zakończył się sukcesem. Jeśli warunek nie jest spełniony, asercja rzuca błąd i test kończy się na czerwono (`✖`).
+
+> **Wskazówka:** Import `node:assert/strict` sprawia, że `assert.equal` zawsze używa ścisłego porównania (`===`), więc `"5"` nie będzie równe `5`.
+
+| Asercja | Do czego służy? | Przykład |
+| :--- | :--- | :--- |
+| `assert.equal(a, b)` | Porównuje wartości proste (`number`, `string`, `boolean`). | `assert.equal(score, 10)` |
+| `assert.notEqual(a, b)` | Sprawdza, czy wartości (lub referencje obiektów) są **różne**. | `assert.notEqual(copy, original)` |
+| `assert.deepEqual(a, b)` | Porównuje **zawartość** tablic i obiektów pole po polu. | `assert.deepEqual(tags, ["KRT", "OLS"])` |
+| `assert.ok(warunek)` | Sprawdza, czy wyrażenie jest prawdziwe (`true`). | `assert.ok(team.hasPlayer("Sniper"))` |
+| `assert.throws(() => ...)` | Sprawdza, czy wywołany kod **rzucił błąd (`throw`)**. | `assert.throws(() => new Player(""))` |
+
+---
+
+## 4. Testowanie klasy, błędów i niemutowalności (przykład projektowy)
+
+W realnym projekcie testujemy nie tylko „szczęśliwe ścieżki” (*happy path*), ale też **przypadki brzegowe** (błędne dane, duplikaty) oraz **niemutowalność** (`spread`).
+
+### Kod testowany: `src/models/Team.ts`
+
+```ts
+export interface PlayerData {
+  readonly nick: string;
+  mvpPoints: number;
+}
+
+export class Team {
+  private readonly players: PlayerData[] = [];
+  private readonly usedNicks = new Set<string>();
+
+  constructor(public readonly tag: string) {}
+
+  addPlayers(...newPlayers: PlayerData[]): void {
+    for (const player of newPlayers) {
+      if (this.usedNicks.has(player.nick)) {
+        throw new Error(`Nick "${player.nick}" jest już zajęty!`);
+      }
+      this.usedNicks.add(player.nick);
+      this.players.push({ ...player }); // kopia przez spread
+    }
+  }
+
+  getRoster(): PlayerData[] {
+    return [...this.players]; // zwracamy kopię tablicy
+  }
+}
+```
+
+### Plik z testami: `src/tests/team.test.ts`
+
+```ts
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Team, type PlayerData } from "../models/Team";
+
+describe("Klasa Team", () => {
+  it("powinna dodać kilku graczy naraz przez operator rest", () => {
+    // Arrange
+    const team = new Team("OLS");
+    const p1: PlayerData = { nick: "Shadow", mvpPoints: 2 };
+    const p2: PlayerData = { nick: "KortowoKing", mvpPoints: 5 };
+
+    // Act
+    team.addPlayers(p1, p2);
+    const roster = team.getRoster();
+
+    // Assert
+    assert.equal(roster.length, 2);
+    assert.deepEqual(roster, [p1, p2]);
+  });
+
+  it("powinna rzucić błąd przy próbie dodania duplikatu nicku", () => {
+    // Arrange
+    const team = new Team("KRT");
+    team.addPlayers({ nick: "Sniper99", mvpPoints: 1 });
+
+    // Act & Assert
+    assert.throws(
+      () => team.addPlayers({ nick: "Sniper99", mvpPoints: 0 }),
+      { message: /już zajęty/ }
+    );
+  });
+
+  it("nie powinna pozwalać na zmianę wewnętrznej listy po pobraniu składu (spread)", () => {
+    // Arrange
+    const team = new Team("OLS");
+    team.addPlayers({ nick: "EntryPro", mvpPoints: 3 });
+
+    // Act
+    const rosterCopy = team.getRoster();
+    rosterCopy.push({ nick: "Hacker", mvpPoints: 999 });
+
+    // Assert
+    assert.equal(team.getRoster().length, 1);
+  });
+});
+```
+
+---
+
+## 5. Najczęstsze błędy przy pisaniu testów
+
+:::danger Na co uważać?
+1. **Używanie `assert.equal` zamiast `assert.deepEqual` dla tablic i obiektów**
+   ```ts
+   assert.equal([1, 2], [1, 2]);     // ❌ BŁĄD! To dwie różne tablice w pamięci
+   assert.deepEqual([1, 2], [1, 2]); // ✅ OK! Porównuje zawartość
+   ```
+2. **Brak funkcji strzałkowej w `assert.throws`**
+   Jeśli wywołasz funkcję od razu bez `() =>`, błąd wysypie się *zanim* `assert.throws` zdąży go złapać:
+   ```ts
+   assert.throws(team.addPlayers(duplikat));       // ❌ ŹLE – test padnie od razu
+   assert.throws(() => team.addPlayers(duplikat)); // ✅ DOBRZE – assert sam ją wywoła
+   ```
+3. **Współdzielenie jednego obiektu między wieloma testami**
+   Jeśli utworzysz `const team = new Team("OLS")` raz na górze pliku i będziesz na nim operować w 5 testach, testy zaczną wpływać na siebie nawzajem. **Zasada:** każdy `it(...)` tworzy własne, świeże obiekty.
+4. **Testowanie `console.log` zamiast logiki**
+   Nie pisz metod, które tylko drukują tekst na ekran — niech metoda **zwraca wynik** (np. tablicę, liczbę, obiekt lub `string`), a `console.log` wywołuj dopiero w warstwie menu CLI. Wtedy przetestowanie logiki jest banalnie proste!
+:::
+
+---
+
+## 6. Zadania do przećwiczenia
+
+1. **Testy dla funkcji z ocenami:** Wróć do funkcji `average(grades: number[]): number` z lekcji o modułach. Utwórz plik `src/tests/average.test.ts` i napisz 3 testy sprawdzające:
+   - średnią z poprawnej tablicy ocen (np. `[4, 5, 3]`),
+   - średnią z pustej tablicy `[]` (powinno zwrócić `0`),
+   - przypadek jednej oceny (np. `[6]`).
+2. **Testy dla klasy `Wizard` / modelu z projektu:** Napisz plik z testami sprawdzającymi:
+   - czy poprawnie naliczają się obrażenia / punkty,
+   - czy wartość HP nie spada poniżej `0`,
+   - czy próba wykonania niepoprawnej operacji rzuca błąd (użyj `assert.throws`).

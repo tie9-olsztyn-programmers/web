@@ -1,92 +1,179 @@
 ---
-title: RetroGamesBD
+title: RetroGamesBD – wprowadzenie do REST API
+description: Teoretyczne podstawy REST API (zasoby, metody HTTP, CRUD, bezstanowość, kody statusu i JSON) jako punkt wyjścia do budowy serwera RetroGamesBD w Express.js i TypeScript.
 ---
 
-# RetroGamesBD
-Stworzymy serwer API w Express + TypeScript, który pozwala zarządzać listą starych gier.
+# RetroGamesBD – wprowadzenie do REST API
 
-## REST API - co to jest?
+W tym module zaprojektujemy i zbudujemy serwer **REST API** w **Express.js + TypeScript**, który pozwoli zarządzać bazą starych gier (dodawać je, przeglądać, aktualizować i usuwać). Zanim napiszemy pierwszą linijkę kodu, poznajmy zasady, według których projektuje się nowoczesne API.
+
+---
+
+## REST API – co to jest?
+
 :::note REST API
-*Representational State Transfer Application Programming Interface*
-- to styl architektoniczny:
-    - określa **sposób komunikacji** między różnymi systemami w sposób
-        - prosty,
-        - przejrzysty
-        - ustandaryzowany.
-- REST API jest dziś jednym z najpopularniejszych sposobów budowania aplikacji internetowych i mobilnych.
-- Pozwala:
-    - frontendowi (np. aplikacji w React, Android, Avalonia) komunikować się z
-    - backendem (np. serwerem Express lub .NET),
-    - a także integrować różne systemy ze sobą.
+Nazwa łączy dwa pojęcia:
+- **API** (*Application Programming Interface*) – zestaw reguł i punktów dostępu, dzięki którym jeden program może rozmawiać z drugim.
+- **REST** (*Representational State Transfer*) – styl architektoniczny określający, jak zaprojektować to API w sposób prosty, spójny i ustandaryzowany.
 
-
+REST API jest dziś jednym z najpopularniejszych sposobów budowania aplikacji webowych i mobilnych. Pozwala:
+- komunikować się **frontendowi** (np. aplikacji w React, Android, Avalonia) z **backendem** (np. serwerem w Express.js lub .NET),
+- integrować ze sobą różne, niezależne systemy i usługi.
 :::
 
-## REST API - jak działa?
-- REST API opiera się na protokole HTTP, czyli tym samym, którego używają przeglądarki internetowe.
-- Komunikacja odbywa się w modelu `request → response`.
-    - Klient (np. przeglądarka lub aplikacja mobilna) wysyła żądanie do serwera.
-    - Serwer przetwarza to żądanie i zwraca odpowiedź — często w formacie JSON.
+---
 
+## Jak działa REST API?
 
+- Opiera się na protokole **HTTP** – dokładnie tym samym, z którego korzystają przeglądarki internetowe.
+- Komunikacja przebiega w modelu **żądanie → odpowiedź (`request → response`)**:
+  1. **Klient** (przeglądarka, aplikacja mobilna, inny serwer) wysyła żądanie HTTP pod konkretny adres URL z określoną metodą (np. `GET`, `POST`).
+  2. **Serwer** przetwarza żądanie i odsyła odpowiedź zawierającą **kod statusu HTTP** oraz dane – najczęściej w formacie **JSON**.
 
-## REST API - zasoby
-- W REST API wszystko jest traktowane jako **zasób** — czyli element danych, którym można zarządzać.
-- Zasobem może być np. użytkownik, produkt, gra, komentarz czy post na blogu.
-- Każdy zasób ma swój unikalny adres URL (tzw. *endpoint*).
-
-```bash
-GET https://api.example.com/users        → lista użytkowników
-GET https://api.example.com/users/1      → użytkownik o ID 1
-
+```text
+Klient (React / Android / WebStorm HTTP Client)
+   │
+   ├────── HTTP Request:  POST /games  + JSON z danymi gry ──────►│ Serwer
+   │                                                              │ (Express + TS)
+   │◄───── HTTP Response: 201 Created  + JSON z utworzoną grą ────┤
 ```
-## Metody HTTP
-
-REST API wykorzystuje standardowe metody HTTP do manipulacji zasobami:
-| **Metoda HTTP** | **Opis działania** | **Typowa operacja** | **Zmienia dane?** | **Przykładowy endpoint** | **Kod statusu (typowo)** |
-|-----------------|--------------------|---------------------|-------------------|--------------------------|--------------------------|
-| **GET** | Pobiera dane zasobu lub listę zasobów. | Odczyt |  Nie | `/games` <br/> `/games/1` | `200 OK` |
-| **POST** | Tworzy nowy zasób. | Dodawanie | ✅ Tak | `/games` | `201 Created` |
-| **PUT** | Zastępuje istniejący zasób nowym (pełna aktualizacja). | Nadpisanie | ✅ Tak | `/games/1` | `200 OK` <br/>`204 No Content` |
-| **PATCH** | Aktualizuje wybrane pola istniejącego zasobu (częściowa aktualizacja). | Modyfikacja | ✅ Tak | `/games/1` | `200 OK` |
-| **DELETE** | Usuwa istniejący zasób. | Usuwanie | ✅ Tak | `/games/1` | `204 No Content` <br/>`404 Not Found` |
 
 ---
 
-## Przejrzysta struktura URL (endpointy)
-Dobre REST API ma intuicyjne, czytelne adresy.
+## Zasoby (*Resources*)
 
-Przykład dla systemu postów na blogu:
+W REST API wszystko, czym zarządza aplikacja, traktujemy jako **zasób** (*resource*) – czyli konkretny obiekt lub kolekcję danych.
+- Zasobem może być np. gra (`games`), użytkownik (`users`), komentarz (`comments`) czy zamówienie (`orders`).
+- Każdy zasób i kolekcja zasobów mają swój unikalny adres URL (tzw. **endpoint**):
+
+```http
+GET [https://api.example.com/games](https://api.example.com/games)        # kolekcja – lista wszystkich gier
+GET [https://api.example.com/games/1](https://api.example.com/games/1)      # pojedynczy zasób – gra o ID 1
 ```
-GET    /posts        → pobiera listę postów
-GET    /posts/1      → pobiera post o ID 1
-POST   /posts        → tworzy nowy post
-PUT    /posts/1      → aktualizuje post o ID 1
-DELETE /posts/1      → usuwa post o ID 1
+
+---
+
+## Metody HTTP i operacje CRUD
+
+REST API nie wymyśla własnych komend – wykorzystuje standardowe **metody HTTP**, które naturalnie odpowiadają czterem podstawowym operacjom na danych, znanym jako **CRUD** (*Create, Read, Update, Delete*):
+
+| Metoda HTTP | Operacja CRUD | Opis działania | Zmienia dane? | Przykładowy endpoint | Typowy kod sukcesu |
+| --- | --- | --- | --- | --- | --- |
+| **`GET`** | **R**ead (odczyt) | Pobiera listę zasobów lub pojedynczy zasób. | ❌ Nie | `/games`, `/games/1` | `200 OK` |
+| **`POST`** | **C**reate (tworzenie) | Tworzy nowy zasób na serwerze. | ✅ Tak | `/games` | `201 Created` |
+| **`PUT`** | **U**pdate (nadpisanie) | Zastępuje **cały** istniejący zasób nową wersją. | ✅ Tak | `/games/1` | `200 OK` / `204 No Content` |
+| **`PATCH`** | **U**pdate (modyfikacja) | Aktualizuje tylko **wybrane pola** zasobu. | ✅ Tak | `/games/1` | `200 OK` |
+| **`DELETE`** | **D**elete (usuwanie) | Usuwa wskazany zasób. | ✅ Tak | `/games/1` | `204 No Content` / `200 OK` |
+
+:::tip Czym w praktyce różni się `PUT` od `PATCH`?
+Załóżmy, że gra o `id: 1` ma pola: `title`, `platform`, `year`. Chcesz poprawić wyłącznie rok wydania:
+- **`PUT /games/1`** – musisz wysłać **kompletny obiekt gry** ze wszystkimi polami (pominięte pola mogą zostać wyczyszczone lub odrzucone).
+- **`PATCH /games/1`** – wysyłasz tylko to, co się zmienia, np. `{ "year": 1985 }`, a pozostałe pola zostają bez zmian.
+:::
+
+---
+
+## Zasady tworzenia czytelnych endpointów
+
+Dobre REST API ma przewidywalne i intuicyjne adresy URL.
+
+### Najważniejsze reguły nazewnictwa
+1. **Używaj rzeczowników w liczbie mnogiej**, a nie czasowników – akcję określa metoda HTTP, nie nazwa ścieżki:
+   - ✅ `DELETE /games/1`
+   - ❌ `GET /deleteGame/1` lub `POST /usunGre?id=1`
+2. **Stosuj małe litery i myślniki** (*kebab-case*) w wielowyrazowych ścieżkach:
+   - ✅ `/retro-games/1`
+   - ❌ `/Retro_Games/1`
+3. **Parametry ścieżki (*path params*)** służą do wskazywania konkretnego zasobu (`/games/1`), a **parametry zapytania (*query params*)** do filtrowania, sortowania i stronicowania:
+   - `GET /games?platform=NES&year=1985`
+
+### Przykład dla systemu postów na blogu
+
+```http
+GET    /posts        # pobiera listę postów
+GET    /posts/1      # pobiera post o ID 1
+POST   /posts        # tworzy nowy post
+PUT    /posts/1      # zastępuje cały post o ID 1
+PATCH  /posts/1      # aktualizuje wybrane pola posta o ID 1
+DELETE /posts/1      # usuwa post o ID 1
 ```
+
+---
+
+## Kody statusu HTTP w pigułce
+
+Oprócz samej treści odpowiedzi serwer zawsze zwraca trzycyfrowy kod statusu, który informuje klienta o wyniku operacji:
+
+| Grupa | Znaczenie | Najważniejsze kody w REST API |
+| --- | --- | --- |
+| **`2xx`** | Sukces | `200 OK`, `201 Created` (utworzono zasób), `204 No Content` (sukces, pusta odpowiedź np. po `DELETE`) |
+| **`4xx`** | Błąd po stronie klienta | `400 Bad Request` (błędne dane), `401 Unauthorized` (brak logowania), `404 Not Found` (brak zasobu o tym ID) |
+| **`5xx`** | Błąd po stronie serwera | `500 Internal Server Error` (nieoczekiwany wyjątek w kodzie serwera) |
+
+---
 
 ## Statelessness (bezstanowość)
-REST API jest bezstanowe, co oznacza, że:
-- serwer nie zapamiętuje kontekstu między kolejnymi zapytaniami od tego samego klienta.
 
-## Format danych
-Najczęściej REST API wymienia dane w formacie JSON (JavaScript Object Notation):
+REST API jest **bezstanowe** (*stateless*), co oznacza, że:
+- **serwer nie przechowuje w pamięci stanu sesji klienta** pomiędzy kolejnymi żądaniami,
+- każde żądanie jest traktowane jako niezależne i musi zawierać **komplet informacji** potrzebnych do jego obsłużenia (np. identyfikator zasobu w URL, dane w body, token autoryzacyjny w nagłówku `Authorization`).
 
-```
+:::note Metafora: kelner bez pamięci krótkotrwałej
+Wyobraź sobie restaurację, w której przy każdym podejściu do stolika obsługuje Cię inny kelner. Jeśli powiesz tylko *„Proszę to samo, co przed chwilą”*, nie będzie wiedział, o co chodzi. Musisz za każdym razem podać pełne zamówienie – dzięki temu **dowolny wolny kelner** (czyli w praktyce dowolna instancja serwera w chmurze) może Cię obsłużyć od ręki. To właśnie ułatwia skalowanie aplikacji REST.
+:::
+
+---
+
+## Format danych – JSON i model w TypeScript
+
+Standardowym formatem wymiany danych w REST API jest **JSON** (*JavaScript Object Notation*) – lekki, czytelny dla człowieka i obsługiwany przez każdy nowoczesny język programowania.
+
+Przykładowy obiekt gry w JSON:
+
+```json
 {
   "id": 1,
   "title": "Super Mario Bros.",
+  "platform": "NES",
   "year": 1985
 }
 ```
 
+:::warning Pamiętaj o zasadach składni JSON
+JSON przypomina obiekt JavaScript, ale jest bardziej restrykcyjny:
+- nazwy kluczy i wartości tekstowe muszą być w **podwójnych cudzysłowach** (`"title"`, nie `'title'` ani `title`),
+- **nie wolno** stawiać przecinka po ostatnim polu (*trailing comma*),
+- JSON nie obsługuje komentarzy (`//`).
+:::
 
+W naszym projekcie TypeScript taki obiekt opiszemy od razu za pomocą interfejsu:
 
+```ts
+export interface Game {
+  id: number;
+  title: string;
+  platform: string;
+  year: number;
+}
+```
 
+---
 
+## Plan naszego API (`RetroGamesBD`)
 
+Oto zestaw endpointów, które zaimplementujemy w kolejnych krokach:
 
+| Metoda | Endpoint | Działanie |
+| --- | --- | --- |
+| `GET` | `/games` | Zwraca tablicę wszystkich gier (opcjonalnie z filtrowaniem). |
+| `GET` | `/games/:id` | Zwraca pojedynczą grę o podanym `id` (lub `404`, jeśli nie istnieje). |
+| `POST` | `/games` | Dodaje nową grę na podstawie JSON-a z ciała żądania (`req.body`). |
+| `PUT` | `/games/:id` | Nadpisuje wszystkie dane gry o podanym `id`. |
+| `PATCH` | `/games/:id` | Zmienia wybrane pola gry o podanym `id`. |
+| `DELETE` | `/games/:id` | Usuwa grę o podanym `id`. |
 
-
-
-
+:::tip Czym będziemy testować nasze API?
+Pasek adresu w przeglądarce potrafi wysyłać wyłącznie proste żądania **`GET`**. Aby wygodnie testować **`POST`**, **`PUT`**, **`PATCH`** i **`DELETE`** z ciałem JSON, skorzystamy z dedykowanego klienta HTTP:
+- **HTTP Client wbudowany w WebStorm** (pliki `.http` bezpośrednio w projekcie – najwygodniejsze rozwiązanie!),
+- lub zewnętrznych narzędzi takich jak **Postman**, **Insomnia**, **Bruno** albo terminalowy `curl`.
+:::

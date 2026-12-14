@@ -1,154 +1,217 @@
 ---
-title: Socket prosta aplikacja
+title: Socket – prosta aplikacja
+description: Pierwsza aplikacja klient–serwer w Node.js i TypeScript z użyciem wbudowanego modułu net.
 ---
 
-# Gdy serwer rozmawiał klientem - prosta aplikacja
+# Gdy serwer rozmawia z klientem – prosta aplikacja
+
 ## Podstawowe pojęcia
-:::note *server*
-- Serwer to program (lub komputer), który:
-  - czeka na połączenia i
-  - odpowiada na prośby (żądania) innych programów.
-- Serwer nie zaczyna rozmowy — tylko czeka, aż ktoś się z nim skontaktuje.
-- Kiedy klient wysyła zapytanie, serwer reaguje:
-  - przetwarza dane,
-  - wysyła wynik,
-  - zapisuje coś w bazie
-  - ...
 
-Serwer to **centrala telefoniczna** – siedzi i czeka na połączenia.
+:::note *Server* (serwer)
+**Serwer** to program (lub komputer), który:
+- czeka na połączenia przychodzące (nasłuchuje na wybranym porcie),
+- odpowiada na żądania innych programów.
+
+Serwer sam nie rozpoczyna rozmowy – czeka, aż ktoś się z nim skontaktuje. Kiedy klient wyśle dane, serwer reaguje:
+- przetwarza wiadomość,
+- odsyła wynik,
+- zapisuje informacje (np. w bazie danych) itp.
+
+**Metafora:** serwer to **centrala telefoniczna** – jest stale podłączona i czeka na telefony.
 :::
 
+:::info *Client* (klient)
+**Klient** to program lub urządzenie, które nawiązuje połączenie z serwerem – wysyła dane i odbiera odpowiedzi.
 
-:::info *client*
-Klient to program lub urządzenie, które nawiązuje połączenie z serwerem:
-- wysyła zapytania i
-- odbiera odpowiedzi.
+W kontekście socketów klient:
+- inicjuje połączenie (dzwoni pierwszy),
+- musi znać **adres IP** (lub nazwę hosta) oraz **port** serwera,
+- po nawiązaniu połączenia może wysyłać i odbierać dane,
+- sam nie nasłuchuje – to on prosi o kontakt.
 
-
-W kontekście socketów:
-- klient inicjuje połączenie (dzwoni pierwszy),
-- zna adres IP i port serwera,
-- po połączeniu może wysyłać i odbierać dane,
-- sam nie nasłuchuje — to on prosi o kontakt.
-
-Klient to **osoba, która wybiera numer i dzwoni** do centrali.
+**Metafora:** klient to **osoba, która wybiera numer i dzwoni** do centrali.
 :::
 
+---
 
 ## Tworzenie projektu
-- WebStorm,
-  - New Project,
-  - TypeScript
-- doinstalujemy paczki: `npm install --save-dev ts-node @types/node`
 
-### Utwórzmy plik `server.ts`:
+1. W **WebStorm** wybierz **New Project → TypeScript** (lub utwórz pusty folder i uruchom `npm init -y`).
+2. Zainstaluj narzędzia deweloperskie potrzebne do uruchamiania TypeScriptu w Node.js:
 
-```ts
-import net from "net"
-
-const server = net.createServer( socket => {
-    console.log("New connection")
-
-    socket.setEncoding("utf8")
-
-    socket.write("Witam na serwerze")
-
-    socket.on("data", data => {
-        console.log("Otrzymano do klienta: " + data.toString().trim())
-
-    })
-
-    socket.on("end", ()=>{
-        console.log("Klient odłożył słuchawkę, koniec połączenia :( ")
-
-    })
-})
-
-server.listen(1410, ()=>{
-    console.log("Serwer uruchomiony na porcie 1410")
-})
+```bash
+npm install --save-dev typescript ts-node @types/node
 ```
-**Wyjaśnienia**
-- `createServer( socket => {...)`
-```
-    const server = net.createServer((socket) => {
-    // Ten socket to "kanał komunikacyjny" z konkretnym klientem
-    // callback jest wywoływany za każdym razem, gdy nowy klient się połączy
-    // Klient Hans łączy się z serwerem, powstaje obiekt socket1
-    // Klient Mścibór łączy się z serwerem, powstaje obiekt socket2
-    // ...
-}
-});
-```
-- `socket.write('Cześć kliencie!')`
-  - ta metoda wysyła dane z serwera do danego klienta
-  - dane są wysyłane tylko do tego klient, z którego pochodzi `socket`
 
-- `socket.on("nazwaZdarzenia" ...)`:
-  - nasłuchiwanie na zdarzenie `nazwaZdarzenia`
-  - "Jeśli klient coś przyśle, to wykonana będzie odpowiednia akcja"
-  - typ danych to `Buffer`
-
-
-:::tip Automatyczny `emit`
-W czystym `EventEmitterze` w Node:
-- `emitter.on("coś", handler)`
-- `emitter.emit("coś", dane)`
-
-Czyli:
-- `on(...)` nasłuchuję na zdarzenie
-- `emit(...)` emituję zdarzenie
-
-ALE: w przypadku `socket.on("data", ...)`:
-- nie emitujesz tego zdarzenia sam, robi to Node.js za Ciebie.
-- obiekt `socket` (czy to po stronie serwera, czy klienta) jest:
-  - instancją klasy `Socket, która
-  - dziedziczy po `EventEmitter`.
-  - Node wewnętrznie:
-  - wywołuje `.emit("data", ...)` za Ciebie, kiedy
-  - przychodzą dane po TCP.
-
+:::tip Import modułu `net` w TypeScript
+Jeśli w `tsconfig.json` masz włączoną opcję `"esModuleInterop": true`, zadziała krótki zapis `import net from "node:net"`. Jeśli nie – użyj `import * as net from "node:net"`. Prefiks `node:` jednoznacznie wskazuje wbudowany moduł Node.js.
 :::
 
+---
 
-### Utwórzmy plik `client.ts`:
+## Krok 1: Utwórz plik `server.ts`
+
 ```ts
-import net from "net"
+import net from "node:net";
 
-const client = net.createConnection({port: 1410}, () => {
-    console.log("Połączono z serwerem")
-})
+const PORT = 1410;
+
+const server = net.createServer((socket) => {
+  console.log(`Nowe połączenie: ${socket.remoteAddress}:${socket.remotePort}`);
+
+  socket.setEncoding("utf8");
+
+  socket.write("Witam na serwerze!\n");
+
+  socket.on("data", (data) => {
+    console.log("Otrzymano od klienta:", data.toString().trim());
+  });
+
+  socket.on("end", () => {
+    console.log("Klient odłożył słuchawkę, koniec połączenia :(");
+  });
+
+  socket.on("error", (err) => {
+    console.error("Błąd połączenia z klientem:", err.message);
+  });
+});
+
+server.on("error", (err) => {
+  console.error("Błąd serwera:", err.message);
+});
+
+server.listen(PORT, () => {
+  console.log(`Serwer uruchomiony na porcie ${PORT}`);
+});
+```
+
+### Wyjaśnienie kluczowych elementów
+
+#### 1. `net.createServer((socket) => { ... })`
+
+Funkcja zwrotna (*callback*) uruchamia się **osobno dla każdego nowego klienta**, który połączy się z serwerem. Każdy klient dostaje własny obiekt `socket`:
+
+```ts
+const server = net.createServer((socket) => {
+  // Ten socket to osobny "kanał komunikacyjny" z jednym konkretnym klientem:
+  // - Klient Hans łączy się z serwerem     -> powstaje obiekt socket1
+  // - Klient Mścibór łączy się z serwerem  -> powstaje obiekt socket2
+  // Oba połączenia działają niezależnie i równolegle.
+});
+```
+
+#### 2. `socket.write("Witam na serwerze!\n")`
+- Wysyła dane z serwera **wyłącznie do tego konkretnego klienta**, do którego należy dany `socket`.
+- Znak nowej linii `\n` porządkuje komunikaty w strumieniu TCP i ułatwia ich oddzielanie po stronie odbiorcy.
+
+#### 3. `socket.on("nazwaZdarzenia", handler)`
+- Rejestruje funkcję, która wykona się w momencie wystąpienia zdarzenia (np. nadejście danych `"data"`, zakończenie transmisji `"end"`, błąd `"error"`).
+- **Typ danych (`Buffer` vs `string`):** domyślnie Node.js przekazuje surowe bajty jako obiekt `Buffer`. Wywołanie `socket.setEncoding("utf8")` zamienia przychodzące dane na tekst (`string`), jednak definicje typów `@types/node` w TypeScript nadal podpowiadają dla zdarzenia `"data"` typ `Buffer`. Wywołanie `data.toString().trim()` działa bezpiecznie w obu przypadkach i usuwa zbędne znaki nowej linii.
+
+#### 4. Dlaczego dodaliśmy `socket.on("error", ...)`?
+Jeśli klient nagle straci połączenie (np. zamkniesz jego terminal przez `Ctrl+C`), Node.js wyemituje zdarzenie `"error"` (np. `ECONNRESET`). Bez jego obsługi cały serwer zakończy działanie z błędem.
+
+:::tip Automatyczny `emit`
+W czystym `EventEmitterze` w Node.js sam obsługujesz obie strony mechanizmu zdarzeń:
+- `emitter.on("coś", handler)` – nasłuchuje na zdarzenie,
+- `emitter.emit("coś", dane)` – ręcznie wywołuje (emituje) zdarzenie.
+
+W przypadku `socket.on("data", ...)`:
+- **nie wywołujesz `.emit()` samodzielnie** – robi to za Ciebie silnik Node.js,
+- obiekt `socket` (zarówno po stronie serwera, jak i klienta) jest instancją klasy `net.Socket`, która dziedziczy po `EventEmitter`,
+- gdy karta sieciowa dostarczy bajty przez TCP, Node.js wewnętrznie wywołuje `socket.emit("data", chunk)`.
+:::
+
+---
+
+## Krok 2: Utwórz plik `client.ts`
+
+```ts
+import net from "node:net";
+
+const client = net.createConnection({ host: "127.0.0.1", port: 1410 }, () => {
+  console.log("Połączono z serwerem");
+});
 
 client.setEncoding("utf8");
 
-client.on("data", data => {
-    console.log(`Otrzymano z serwera ${data.toString().trim()}`)
+client.on("data", (data) => {
+  console.log(`Otrzymano z serwera: ${data.toString().trim()}`);
 
-    client.write("Dzięki, serwerze", ()=>{
-        console.log("Wiadomość wysłana")
-        client.end()
-    })
-
-})
-
-
+  client.write("Dzięki, serwerze!\n", () => {
+    console.log("Wiadomość wysłana");
+    client.end();
+  });
+});
 
 client.on("end", () => {
-    console.log("Rozłączono z serwerem")
-})
+  console.log("Serwer zakończył połączenie");
+});
+
+client.on("close", () => {
+  console.log("Połączenie całkowicie zamknięte");
+});
+
+client.on("error", (err) => {
+  console.error("Błąd połączenia:", err.message);
+});
 ```
 
+### Co tu się dzieje?
+- `{ host: "127.0.0.1", port: 1410 }` – klient łączy się z Twoim własnym komputerem (`localhost`) na porcie `1410`. Jeśli pominiesz `host`, Node.js domyślnie użyje właśnie `localhost`.
+- Drugi argument w `client.write("Dzięki, serwerze!\n", () => { ... })` to **callback wywoływany dopiero wtedy, gdy dane zostaną przekazane do wysyłki**. Dzięki temu wywołanie `client.end()` następuje *po* wysłaniu odpowiedzi, a nie przed nią.
 
-::tip Jaka jest relacja między `client.end()` a `client.on("end", ()=> ...)`
-1. `client.end()`, czyli `client` mówi do serwera: "Kończę!"
-2. `server` wykrywa zakończenie (np. w `socket.on("end")`)
-3. `server` zamyka swoje połączenie (np. `socket.end()`)
-4. `client` odbiera "koniec danych" z serwera
-5. `client.on("end")` się uruchamia
+:::tip Jaka jest relacja między `client.end()` a `client.on("end", ...)`?
+Wywołanie `client.end()` **nie uruchamia od razu** `client.on("end")` po tej samej stronie – zdarzenie `"end"` zawsze informuje o tym, że **druga strona** zakończyła wysyłanie danych.
 
+Pełna sekwencja wygląda tak:
+1. `client.end()` – klient wysyła do serwera sygnał: *„Skończyłem mówić”* (pakiet TCP `FIN`).
+2. Serwer odbiera ten sygnał i uruchamia swój `socket.on("end")`.
+3. Serwer zamyka swój kanał wysyłania (w Node.js dzieje się to **automatycznie**, bo opcja `allowHalfOpen` ma domyślnie wartość `false` – Node sam wywołuje odpowiednik `socket.end()`).
+4. Klient odbiera sygnał zakończenia od serwera.
+5. Dopiero teraz po stronie klienta uruchamia się `client.on("end")`, a na końcu po obu stronach – zdarzenie `"close"`.
 :::
 
+---
 
+## Jak uruchomić aplikację?
 
+Potrzebujesz **dwóch osobnych terminali** (w WebStorm możesz kliknąć `+` w panelu *Terminal*). Kolejność ma znaczenie – najpierw uruchamiamy serwer!
 
+**Terminal 1 – uruchom serwer:**
 
+```bash
+npx ts-node server.ts
+```
+
+**Terminal 2 – uruchom klienta:**
+
+```bash
+npx ts-node client.ts
+```
+
+### Przebieg rozmowy krok po kroku
+
+```text
+Terminal 2 (client.ts)                      Terminal 1 (server.ts)
+  │                                               │
+  │                                        Serwer uruchomiony na porcie 1410
+  ├─────── createConnection(1410) ───────────────►│ Nowe połączenie: ::ffff:127.0.0.1:54321
+  │ Połączono z serwerem                          │
+  │◄────── socket.write("Witam na serwerze!") ────┤
+  │ Otrzymano z serwera: Witam na serwerze!       │
+  ├─────── client.write("Dzięki, serwerze!") ────►│ Otrzymano od klienta: Dzięki, serwerze!
+  │ Wiadomość wysłana                             │
+  ├─────── client.end() ─────────────────────────►│ Klient odłożył słuchawkę, koniec połączenia :(
+  │◄────── automatyczne zamknięcie po stronie srv ┤
+  │ Serwer zakończył połączenie                   │
+  │ Połączenie całkowicie zamknięte               │
+```
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Uruchom klienta bez działającego serwera:** zatrzymaj `server.ts` (`Ctrl+C`) i uruchom `client.ts`. Zobacz, jaki kod błędu wypisze `client.on("error")` (`ECONNREFUSED`).
+2. **Sprawdź wielu klientów:** usuń tymczasowo `client.end()` z `client.ts` i uruchom klienta w **dwóch osobnych terminalach** jednocześnie. Zwróć uwagę na różne numery `socket.remotePort` po stronie serwera – tak serwer rozróżnia Hansa od Mścibora na tym samym komputerze.
+3. **Zajęty port:** spróbuj uruchomić drugą kopię `server.ts` na tym samym porcie `1410`. Zaobserwuj błąd `EADDRINUSE` w `server.on("error")`.

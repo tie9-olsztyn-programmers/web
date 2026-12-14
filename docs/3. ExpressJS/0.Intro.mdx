@@ -1,44 +1,136 @@
 ---
-title: Wprowadzenie do ExpressJS
+title: Wprowadzenie do Express.js
+description: Trzy filary prowadzące do Express.js – wbudowany moduł events (wzorzec Observer), moduł http oraz rola samego frameworka Express.
 ---
-# Trzy główne tematy
-## Moduł `event`
-Node.js ma wbudowany moduł o nazwie `event`:
-- umożliwia pracę ze zdarzeniami,
-    - obsługa zdarzeń jest realizowana na podstawie wzorca projektowego **Observer** (obserwator):
-        - jeden obiekt emituje zdarzenia,
-        - a inne mogą nasłuchiwać tych zdarzeń i na nie reagować.
-    - Kluczową klasą w tym module jest `EventEmitter`.
+
+# Wprowadzenie do Express.js – trzy główne tematy
+
+Zanim przejdziemy do pisania aplikacji w **Express.js**, warto zobaczyć, z jakich „klocków” zbudowany jest ekosystem webowy Node.js. Kolejne narzędzia nie zastępują poprzednich – one **budują na nich wyższe warstwy abstrakcji**:
+
+```text
+┌───────────────────────────────────────────────────────────┐
+│  Express.js (zewnętrzny framework)                        │  ← wygodny routing, middleware, JSON
+├───────────────────────────────────────────────────────────┤
+│  Moduł `http` (wbudowany w Node.js)                       │  ← protokół HTTP: request / response
+├───────────────────────────────────────────────────────────┤
+│  Moduł `net` (wbudowany w Node.js)                        │  ← gniazda sieciowe TCP (sockets)
+├───────────────────────────────────────────────────────────┤
+│  Moduł `events` (wbudowany w Node.js)                     │  ← zdarzenia (EventEmitter / Observer)
+└───────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 1. Moduł `events`
+
+Node.js posiada wbudowany moduł o nazwie **`events`** (uwaga na liczbę mnogą – `node:events`, nie `event`):
+- stanowi fundament asynchronicznej architektury Node.js sterowanej zdarzeniami (*event-driven architecture*),
+- działa w oparciu o wzorzec projektowy **Observer** (obserwator):
+  - jeden obiekt **emituje** zdarzenia (sygnalizuje, że coś się stało),
+  - inne fragmenty kodu mogą **nasłuchiwać** tych zdarzeń i na nie reagować,
+- kluczową klasą w tym module jest **`EventEmitter`**, po której dziedziczą m.in. strumienie, gniazda `net.Socket` oraz serwery `http.Server`.
 
 :::tip Wzorzec projektowy (ang. *design pattern*)
-- sprawdzony i udokumentowany sposób rozwiązania powtarzalnych problemów programistycznych.
-- to nie jest konkretna implementacja kodu, lecz bardziej ogólna koncepcja, którą można zaadaptować do specyficznych potrzeb.
-- wzorce projektowe pomagają programistom tworzyć bardziej elastyczne, skalowalne i łatwiejsze do utrzymania oprogramowanie.
-- główne kategorie :
-    - **kreacyjne**  tworzenie obiektów (np. Singleton)
-    - **strukturalne** struktura klas i obiektów (np. Adapter)
-    - **behawioralne** komunikacja i interakcja między obiektami (np. Obserwator)
+- Sprawdzony i udokumentowany sposób rozwiązywania powtarzalnych problemów programistycznych.
+- To **nie jest gotowy fragment kodu**, lecz ogólna koncepcja architektoniczna, którą dostosowuje się do konkretnego języka i projektu.
+- Wzorce pomagają tworzyć kod bardziej elastyczny, skalowalny, czytelny i łatwiejszy w utrzymaniu.
 
+**Trzy główne kategorie wzorców (tzw. *Gang of Four*):**
+- **Kreacyjne** – dotyczą sposobu tworzenia obiektów (np. *Singleton*, *Factory*).
+- **Strukturalne** – opisują składanie klas i obiektów w większe struktury (np. *Adapter*, *Decorator*).
+- **Behawioralne** – określają sposób komunikacji i podziału odpowiedzialności między obiektami (np. *Observer*, *Strategy*).
 :::
 
-:::note Wzorzec projektowy *observer*
-- to behawioralny wzorzec projektowy (komunikacja i interakcja między obiektami)
-- definiuje zależność "jeden-do-wielu":
-    - jeden obiekt (podmiot) ma wielu obserwatorów
-    - podmiot zmienia stan, to wszyscy obserwatorzy są powiadamiani i mogą odpowiednio zareagować
-- podmiot przechowuje listę obiektów obserwatorów i zapewnia metody do dodawania i usuwania obserwatorów
-- obserwator posiada metodę aktualizującą stan na podstawie informacji od podmiotu
-- gdy podmiot zmienia swój stan, wywołuje metodę aktualizacji dla każdego zarejestrowanego obserwatora, informując go o zmianie.
+:::note Wzorzec projektowy *Observer* (Obserwator)
+- Należy do kategorii wzorców **behawioralnych** (komunikacja między obiektami).
+- Definiuje zależność **jeden do wielu (`1:N`)**: jeden obiekt zwany **podmiotem** (*Subject*) może mieć wielu **obserwatorów** (*Observers*).
+- Podmiot przechowuje listę obserwatorów oraz udostępnia metody do ich rejestrowania i usuwania.
+- Gdy w podmiocie zajdzie zmiana lub określone zdarzenie, automatycznie powiadamia on wszystkich zapisanych obserwatorów, wywołując przypisane im funkcje (handlery).
 
+**Metafora:** subskrypcja kanału na YouTube – twórca (podmiot) publikuje film (emituje zdarzenie), a wszyscy subskrybenci z dzwoneczkiem (obserwatorzy) dostają powiadomienie i mogą zareagować.
 :::
 
-## Moduł http
+### Minimalny przykład `EventEmitter`
 
+```ts
+import { EventEmitter } from "node:events";
 
+const emitter = new EventEmitter();
 
-## Moduł express
+// 1. Rejestrujemy obserwatora (nasłuchujemy zdarzenia "orderPlaced")
+emitter.on("orderPlaced", (orderId: number, item: string) => {
+  console.log(`Przyjęto zamówienie #${orderId}: ${item}`);
+});
 
+// Możemy zarejestrować wielu obserwatorów na to samo zdarzenie
+emitter.on("orderPlaced", (orderId: number) => {
+  console.log(`Wysyłam e-mail z potwierdzeniem dla zamówienia #${orderId}`);
+});
 
+// 2. Emitujemy zdarzenie – uruchomią się obaj obserwatorzy
+emitter.emit("orderPlaced", 101, "Klawiatura mechaniczna");
+```
 
+:::info Najważniejsze metody `EventEmitter`
+- `on(event, listener)` – rejestruje funkcję wywoływaną przy **każdym** wystąpieniu zdarzenia.
+- `once(event, listener)` – rejestruje funkcję wywoływaną **tylko raz**, po czym automatycznie ją usuwa.
+- `emit(event, ...args)` – wywołuje zdarzenie i przekazuje opcjonalne dane do wszystkich nasłuchujących.
+- `off(event, listener)` – wyrejestrowuje konkretnego obserwatora.
+:::
 
+---
 
+## 2. Moduł `http`
+
+Moduł **`http`** (`node:http`) to wbudowany moduł Node.js, który działa **na bazie modułu `net` oraz `events`** i pozwala tworzyć serwery oraz klientów protokołu HTTP.
+
+- Każdy serwer utworzony przez `http.createServer()` jest pod spodem `EventEmitterem` – gdy przychodzi żądanie od przeglądarki, Node.js automatycznie emituje zdarzenie `"request"`.
+- Daje pełną kontrolę nad surowym cyklem **żądanie (`req`) → odpowiedź (`res`)**: nagłówkami, kodami statusu oraz strumieniowaniem danych.
+
+**Dlaczego w większych projektach sam moduł `http` przestaje wystarczać?**
+W miarę rozrostu aplikacji trzeba w nim ręcznie pisać powtarzalny kod:
+- długie łańcuchy `if / else if` sprawdzające jednocześnie `req.url` i `req.method` (`GET`, `POST`, `PUT`, `DELETE`),
+- ręczne odczytywanie i parsowanie danych JSON przesyłanych w ciele żądania (`req.on("data")` + `JSON.parse`),
+- ręczne wydobywanie parametrów z adresu (np. `id` ze ścieżki `/users/42?active=true`),
+- ręczne serwowanie plików statycznych (CSS, obrazki, skrypty JS) wraz z dobieraniem odpowiedniego `Content-Type`.
+
+---
+
+## 3. Framework `express`
+
+:::info Ważne rozróżnienie
+W przeciwieństwie do `events` i `http`, **Express.js nie jest wbudowanym modułem Node.js** – to zewnętrzny, minimalistyczny **framework webowy**, który instalujemy z menedżera pakietów (`npm install express`).
+:::
+
+**Express.js** jest zbudowany bezpośrednio na bazie wbudowanego modułu `http`. Zdejmuje z programisty ręczną, powtarzalną pracę z surowym `http`, dodając:
+- **Czytelny routing:** osobne metody dla każdej metody HTTP (`app.get()`, `app.post()`, `app.put()`, `app.delete()`) oraz parametry w ścieżkach (np. `/users/:id`).
+- **System *middleware*:** łańcuch funkcji pośredniczących, które przetwarzają żądanie przed dotarciem do docelowej trasy (np. logowanie, autoryzacja, parsowanie JSON przez `express.json()`).
+- **Wygodne wysyłanie odpowiedzi:** zamiast ręcznego ustawiania `Content-Type` i wywoływania `JSON.stringify()`, wystarczy `res.json(dane)` albo `res.sendFile(sciezka)`.
+- **Ogromny ekosystem:** tysiące gotowych rozszerzeń (m.in. `cors`, `helmet`, `morgan`, `multer`).
+
+### Porównanie ról trzech tematów
+
+| Narzędzie | Rodzaj | Za co odpowiada? |
+| --- | --- | --- |
+| **`events`** (`node:events`) | Wbudowany moduł Node.js | Mechanizm zdarzeń (`EventEmitter` / wzorzec *Observer*), na którym opiera się niemal cały Node.js. |
+| **`http`** (`node:http`) | Wbudowany moduł Node.js | Niskopoziomowa obsługa protokołu HTTP – odbieranie `req` i wysyłanie `res`. |
+| **`express`** (`npm`) | Zewnętrzny framework | Warstwa wygody nad modułem `http` – routing, *middleware*, łatwa praca z JSON i plikami. |
+
+### Zapowiedź: czysty `http` vs `express`
+
+Dla porównania – ta sama prosta końcówka zwracająca JSON w obu podejściach:
+
+```ts
+// Czysty moduł http
+if (req.method === "GET" && req.url === "/api/hello") {
+  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify({ message: "Cześć!" }));
+}
+```
+
+```ts
+// Express.js
+app.get("/api/hello", (req, res) => {
+  res.json({ message: "Cześć!" });
+});
+```

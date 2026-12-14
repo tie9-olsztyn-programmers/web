@@ -1,161 +1,290 @@
 ---
-title: Moduły w Typescript
+title: Moduły w TypeScript
 ---
 
-# Moduły
+# Moduły w TypeScript
 
 :::tip Po co w ogóle moduły?
-Metafora:
-- Wyobraź sobie, że cały projekt to jedna wielka sala lekcyjna z 1500 uczniami – chaos.
-- Moduły to osobne klasy: 1A, 1B, 2C... Każda ma swoje sprawy i tylko czasem coś wymieniają.
+Wyobraź sobie, że cała szkoła to jedna wielka sala lekcyjna z 1500 uczniami — totalny chaos.
+Moduły to osobne klasy: 1A, 2B, 3P… Każda ma swoje zadania i wymienia się z innymi tylko tym, co potrzebne.
 
-W kodzie zamiast jednego pliku z:
-- klasami,
-- funkcjami,
-- stałymi,
-- typami,
-- magicznymi zmiennymi,
-
-robimy wiele plików, każdy od konkretnej odpowiedzialności.
-
-:::danger Co to jest moduł?
-- moduł to plik `.ts`
-- tak plik musi zawierać `import` lub `export`
-
+W kodzie zamiast wrzucać wszystko do jednego pliku na 2000 linii (klasy, interfejsy, funkcje, stałe i logikę), dzielimy projekt na mniejsze pliki. Każdy plik odpowiada za jedną, konkretną rzecz.
 :::
 
-## Eksport i import
-**Export** to udostępnienie funkcji/zmiennej/klasy do innych plików.
+:::info Czym jest moduł w TypeScript?
+- Moduł to zwykły plik `.ts`, który zawiera co najmniej jedną instrukcję `import` lub `export`.
+- Każdy moduł ma **własny, izolowany zasięg (scope)** — zmienne i funkcje utworzone w jednym pliku nie są widoczne w innych, dopóki ich jawnie nie wyeksportujesz.
+:::
 
-`math.ts`
+---
+
+## Nowoczesna konfiguracja modułów (`package.json` + `tsconfig.json`)
+
+Aby pracować w nowoczesnym standardzie **ES Modules** (`import` / `export`) i pisać naturalne ścieżki z rozszerzeniem `.ts` (np. `import { add } from "./math.ts"`), potrzebujesz dwóch plików konfiguracyjnych.
+
+---
+## Nowoczesna konfiguracja modułów (`package.json` + `tsconfig.json`)
+
+Aby pracować w nowoczesnym standardzie **ES Modules** (`import` / `export`) i pisać naturalne ścieżki z rozszerzeniem `.ts` (np. `import { add } from "./math.ts"`), potrzebujesz dwóch plików konfiguracyjnych.
+
+---
+
+### 1. Dlaczego w `package.json` musi być `"type": "module"`?
+
+```json
+{
+  "name": "moj-projekt",
+  "type": "module"
+}
+```
+
+Node.js ze względów historycznych domyślnie traktuje wszystkie pliki `.js` jako stary format **CommonJS** (`require()` / `module.exports`).
+
+Wpis `"type": "module"`:
+* **Przełącza Node.js na ES Modules** — dzięki temu po uruchomieniu programu Node rozumie składnię `import` / `export` zamiast rzucać błąd `SyntaxError: Cannot use import statement outside a module`.
+* **Informuje kompilator TypeScript (`NodeNext`)**, że projekt działa w trybie ESM i ma generować nowoczesny kod modułowy.
+
+:::info Podsumowanie w jednym zdaniu
+Bez `"type": "module"` Node.js myśli, że piszesz w starym stylu `require()`, a z tym wpisem wie, że używasz nowoczesnego `import`/`export`.
+:::
+
+---
+
+### 2. Konfiguracja `tsconfig.json`
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "strict": true,
+    "rewriteRelativeImportExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*"]
+}
+```
+
+### Co robią najważniejsze opcje?
+| Opcja | Co oznacza w praktyce? |
+| :--- | :--- |
+| `"module": "NodeNext"`<br />`"moduleResolution": "NodeNext"` | Dopasowuje sposób działania modułów i szukania plików 1:1 do aktualnych zasad Node.js (czyta `"type": "module"` z `package.json`). |
+| `"rewriteRelativeImportExtensions": true` | Pozwala pisać w kodzie prawdziwe ścieżki `from "./math.ts"`. Podczas kompilacji (`npx tsc`) TypeScript **sam zamienia `.ts` na `.js`** w folderze `dist/`. |
+| `"verbatimModuleSyntax": true` | Wymusza używanie `import type { ... }` dla interfejsów i typów. Dzięki temu kompilacja jest szybsza, a kod bezpieczny przy uruchamianiu bezpośrednio w Node.js. |
+| `"rootDir": "./src"`<br />`"outDir": "./dist"` | Rozdziela pliki źródłowe (`.ts`) od wynikowych (`.js`). |
+| `"target": "ES2022"` | Określa wersję nowoczesnego JavaScriptu, do której kompilowany jest kod. |
+| `"strict": true` | Włącza pełną kontrolę typów (wyłapuje potencjalne błędy przed uruchomieniem). |
+
+:::warning Ważna zasada przy tej konfiguracji
+
+W trybie `NodeNext` + `"type": "module"` w lokalnych importach **zawsze podajemy pełną nazwę pliku z rozszerzeniem `.ts`** — także dla plików *barrel*:
+
 ```ts
-// math.ts
-export function add(a: number, b: number) {
+import { add } from "./math.ts";                // ✅ poprawnie
+import { addStudent } from "./students/index.ts"; // ✅ poprawnie (barrel file)
+import { add } from "./math";                   // ❌ błąd w NodeNext
+```
+:::
+
+
+### Jak uruchomić projekt z modułami?
+
+```bash
+# Opcja 1: Kompilacja do JS i uruchomienie w Node.js
+npx tsc
+node dist/main.js
+
+# Opcja 2: Szybkie uruchomienie bezpośrednio z pliku .ts (wymaga pakietu tsx)
+npx tsx src/main.ts
+```
+
+---
+
+## 2. Eksport i import — podstawy
+
+Aby użyć kodu z jednego pliku w drugim, potrzebujesz dwóch słów kluczowych:
+- **`export`** — udostępnia wybrane elementy na zewnątrz modułu,
+- **`import`** — pobiera udostępnione elementy do innego pliku.
+
+### Eksport nazwany (*named export*)
+Z jednego pliku możesz wyeksportować **wiele** funkcji, zmiennych, klas lub typów.
+
+`src/math.ts`
+```ts
+export const PI = 3.14159;
+
+export function add(a: number, b: number): number {
     return a + b;
 }
 
-export const PI = 3.14;
-
-```
-
-**Import** to pobranie tego, co zostało wyeksportowane.
-`main.ts`
-```ts
-import { add, PI } from "./math";
-
-console.log(add(2, 3));
-console.log(PI);
-```
-
-## Rodzaje eksportów
-
-### Eksport przez nazwę
-Można eksportować wiele rzeczy z jednego pliku.
-
-`utils.ts`
-```ts
-// utils.ts
-export function hello() { console.log("Hello world!");}
-export function goodbye() { console.log("Goodbye world!");}
-export const version = "1.0.0";
-```
-
-Wówczas importujemy te funkcje:
-`main.ts`
-```ts
-import { hello, goodbye, version } from "./utils";
-```
-
-
-### Eksport domyślny (*default export*)
-Plik może mieć tylko jeden eksport domyślny.
-`calculator.ts`
-```ts
-export default function multiply(a: number, b: number) {
-    return a * b;
-}
-
-export function divide(a: number, b: number) {
-    return a / b;
-}
-
-export const PI = 3.14;
-```
-
-Importujemy
-```ts
-import multiply from "./calculator";
-import {divide, PI} from "./calculator"
-```
-
-## Ścieżki do modułów
-```
-./      ten sam folder
-../     wyżej
-```
-
-## Przykłady
-
-### Import/eksport podstaowowy
-`math.ts`
-```ts
-export function add(a: number, b: number) {
-    return a + b;
-}
-
-export function sub(a: number, b: number) {
+export function sub(a: number, b: number): number {
     return a - b;
 }
+
+// Funkcja bez słowa "export" jest prywatna dla tego pliku
+function secretHelper(): void {
+    console.log("Tego nie da się zaimportować z zewnątrz.");
+}
 ```
 
-`main.ts`
+`src/main.ts`
 ```ts
-import { add, sub } from "./math";
+import { add, sub, PI } from "./math";
 
-console.log(add(5, 10));
-console.log(sub(10, 3));
-
+console.log(add(5, 10));  // 15
+console.log(sub(10, 3));  // 7
+console.log(PI);          // 3.14159
 ```
 
-### Eksport domyślny i nazwany
+---
 
-`shapes.ts`
+## 3. Eksportowanie typów i interfejsów (specyfika TypeScript)
+
+W TypeScript moduły służą nie tylko do dzielenia funkcji i klas, ale także **interfejsów i typów**. Dzięki temu różne części aplikacji korzystają z tych samych definicji danych.
+
+`src/interfaces/Student.ts`
 ```ts
-export default function areaCircle(r: number) {
+export interface Student {
+    name: string;
+    grade: number;
+}
+```
+
+`src/main.ts`
+```ts
+import type { Student } from "./interfaces/Student";
+
+const uczen: Student = {
+    name: "Bartek",
+    grade: 5
+};
+```
+
+:::tip Dobra praktyka: `import type`
+Gdy importujesz wyłącznie interfejs lub typ, warto używać zapisu `import type { ... }`. Informuje to kompilator (i innych programistów), że ten import służy tylko do sprawdzania typów i całkowicie zniknie po kompilacji do JavaScript.
+:::
+
+---
+
+## 4. Eksport domyślny (*default export*)
+
+Plik może mieć **tylko jeden** eksport domyślny. Zazwyczaj stosuje się go wtedy, gdy moduł ma jedną główną funkcję lub klasę. Eksport domyślny można łączyć w jednym pliku z eksportami nazwanymi.
+
+`src/shapes.ts`
+```ts
+export default function areaCircle(r: number): number {
     return Math.PI * r * r;
 }
 
-export function areaSquare(a: number) {
+export function areaSquare(a: number): number {
     return a * a;
 }
 ```
 
-`main.ts`
+`src/main.ts`
 ```ts
+// Zwróć uwagę: eksport domyślny NIE ma nawiasów klamrowych
+// i możesz nadać mu dowolną nazwę (tutaj areaCircle -> circleArea)
 import circleArea, { areaSquare } from "./shapes";
 
-console.log(circleArea(3));
-console.log(areaSquare(4));
+console.log(circleArea(3)); // ~28.27
+console.log(areaSquare(4)); // 16
 ```
 
+### Porównanie: eksport nazwany vs domyślny
 
+| Cecha | Eksport nazwany (`export ...`) | Eksport domyślny (`export default ...`) |
+| :--- | :--- | :--- |
+| Ile w jednym pliku? | Dowolna liczba | Maksymalnie **jeden** |
+| Nawiasy `{}` przy imporcie? | **Tak** — `import { add } from "./math"` | **Nie** — `import average from "./average"` |
+| Nazwa przy imporcie | Musi się zgadzać (chyba że użyjesz `as`) | Dowolna wybrana przez Ciebie nazwa |
 
-### Kilka plików
+---
+
+## 5. Przydatne triki: aliasy i import całości
+
+Gdy dwa różne moduły eksportują funkcje o tej samej nazwie (np. `calculate`), możesz zmienić nazwę przy imporcie za pomocą słowa **`as`**:
+
+```ts
+import { add as dodaj } from "./math";
+
+console.log(dodaj(2, 3));
+```
+
+Możesz też zaimportować cały moduł jako jeden obiekt (tzw. *namespace import*):
+
+```ts
+import * as MathTools from "./math";
+
+console.log(MathTools.add(2, 3));
+console.log(MathTools.PI);
+```
+
+---
+
+## 6. Ścieżki do modułów
+
+```text
+./plik          plik w tym samym folderze
+./utils/math    plik w podfolderze utils
+../data/users   plik w folderze wyżej -> podfolderze data
+"node:readline" moduł wbudowany w Node.js lub pakiet z node_modules (bez kropki)
+```
+
+:::danger Najczęstsze błędy początkujących
+1. **Brak `./` przed lokalnym plikiem** — zapis `import { add } from "math"` sprawi, że TypeScript będzie szukał paczki `math` w `node_modules` zamiast Twojego pliku `math.ts`.
+2. **Pomylenie nawiasów `{}`** — użycie klamr przy `default export` albo ich brak przy eksporcie nazwanym.
+3. **Zapomnienie słowa `export`** — plik istnieje, ścieżka jest poprawna, ale kompilator zgłasza błąd, bo zapomniałeś wystawić funkcję/klasę na zewnątrz.
+:::
+
+---
+
+## 7. Przykład kompletny: projekt wielomodułowy
+
+Struktura katalogów:
+
+```text
+src/
+├── interfaces/
+│   └── Student.ts
+├── data/
+│   └── students.ts
+├── utils/
+│   └── average.ts
+└── app.ts
+```
+
+`src/interfaces/Student.ts`
+```ts
+export interface Student {
+    name: string;
+    grade: number;
+}
+```
+
 `src/data/students.ts`
 ```ts
-export const students = [
+import type { Student } from "../interfaces/Student";
+
+export const students: Student[] = [
     { name: "Ola", grade: 4 },
     { name: "Bartek", grade: 5 },
     { name: "Kuba", grade: 3 }
 ];
-
-
 ```
 
 `src/utils/average.ts`
 ```ts
-export default function average(arr: number[]) {
-    return arr.reduce((a, b) => a + b, 0) / arr.length;
+export default function average(grades: number[]): number {
+    if (grades.length === 0) {
+        return 0;
+    }
+    const sum = grades.reduce((acc, grade) => acc + grade, 0);
+    return sum / grades.length;
 }
 ```
 
@@ -164,40 +293,13 @@ export default function average(arr: number[]) {
 import { students } from "./data/students";
 import average from "./utils/average";
 
-const grades = students.map(s => s.grade);
+const grades = students.map(student => student.grade);
 console.log("Średnia ocen:", average(grades));
 ```
 
+---
 
+## 8. Zadania do przećwiczenia
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+1. **Kalkulator walut:** Utwórz plik `src/config/rates.ts` ze stałymi kursów (`EUR`, `USD`) oraz plik `src/utils/converter.ts` z domyślną funkcją przeliczającą kwotę w PLN na wybraną walutę. Wykorzystaj oba moduły w `src/app.ts`.
+2. **Rozbudowa przykładu ze studentami:** Dodaj do `src/utils/average.ts` eksport nazwany `getBestStudent(students: Student[]): Student | undefined`, zaimportuj go razem z funkcją `average` w `src/app.ts` i wypisz imię najlepszego ucznia.

@@ -1,239 +1,388 @@
 ---
-title: CRUD z JSON
+title: CRUD z plikiem JSON
+description: Utrwalanie danych w pliku gamesData.json zamiast w pamięci RAM – funkcje pomocnicze readJSON i writeJSON z modułami fs i path, typy generyczne TypeScript oraz pełna refaktoryzacja tras CRUD w src/routes/games.ts.
 ---
 
-# CRUD z JSON
-Na razie restart serwera przywracał pierwotne dane,
-bo wcale nie modyfikowaliśmy pliku `gamesData.ts`.
+# CRUD z plikiem JSON
 
-Teraz będziemy modyfikowali plik `gamesData.json`.
+Do tej pory każdy restart serwera (nawet automatyczny po zapisaniu pliku przez `nodemon`) przywracał początkową listę 8 gier, ponieważ modyfikowaliśmy wyłącznie tablicę w pamięci RAM, a sam plik `src/data/gamesData.ts` pozostawał nietknięty.
 
-## Zamiana `gamesData.ts` na plik `gamesData.json`.
+W tej lekcji zrobimy kolejny krok w stronę prawdziwej bazy danych: przeniesiemy dane do pliku **`src/data/gamesData.json`** i będziemy na bieżąco **odczytywać go oraz zapisywać na dysku** przy każdej operacji CRUD.
+
+```text
+retro-games-db/
+└── src/
+    ├── app.ts
+    ├── data/
+    │   └── gamesData.json      ◀── zastępuje gamesData.ts
+    ├── middlewares/
+    │   ├── GameValidator.ts
+    │   └── QueryDebugger.ts
+    ├── models/
+    │   └── game.ts
+    ├── routes/
+    │   └── games.ts            ◀── refaktoryzacja pod odczyt/zapis JSON
+    └── utils/
+        └── fileUtils.ts        ◀── nowe funkcje pomocnicze readJSON / writeJSON
+```
+
+---
+
+## 1. Zamiana `gamesData.ts` na `gamesData.json`
+
+Usuń plik `src/data/gamesData.ts`, a w jego miejsce utwórz plik **`src/data/gamesData.json`** z poniższą zawartością:
+
 ```json
 [
-    { "id": 1, "title": "Super Mario Bros.", "year": 1985, "platform": "NES", "genre": "Platform" },
-    { "id": 2, "title": "Pong", "year": 1972, "platform": "Arcade", "genre": "Sport" },
-    { "id": 3, "title": "Boulder Dash", "year": 1984, "platform": "Atari 800XL", "genre": "Action" },
-    { "id": 4, "title": "River Raid", "year": 1982, "platform": "Atari 800XL", "genre": "Shooter" },
-    { "id": 5, "title": "Asteroids", "year": 1979, "platform": "Arcade", "genre": "Shooter" },
-    { "id": 6, "title": "Space Invaders", "year": 1978, "platform": "Arcade", "genre": "Shooter" },
-    { "id": 7, "title": "Sabre Wulf", "year": 1984, "platform": "ZX Spectrum", "genre": "Adventure" },
-    { "id": 8, "title": "Impossible Mission", "year": 1984, "platform": "Commodore 64", "genre": "Adventure" }
+  { "id": 1, "title": "Super Mario Bros.", "year": 1985, "platform": "NES", "genre": "Platform" },
+  { "id": 2, "title": "Pong", "year": 1972, "platform": "Arcade", "genre": "Sport" },
+  { "id": 3, "title": "Boulder Dash", "year": 1984, "platform": "Atari 800XL", "genre": "Action" },
+  { "id": 4, "title": "River Raid", "year": 1982, "platform": "Atari 800XL", "genre": "Shooter" },
+  { "id": 5, "title": "Asteroids", "year": 1979, "platform": "Arcade", "genre": "Shooter" },
+  { "id": 6, "title": "Space Invaders", "year": 1978, "platform": "Arcade", "genre": "Shooter" },
+  { "id": 7, "title": "Sabre Wulf", "year": 1984, "platform": "ZX Spectrum", "genre": "Adventure" },
+  { "id": 8, "title": "Impossible Mission", "year": 1984, "platform": "Commodore 64", "genre": "Adventure" }
 ]
-
 ```
 
+---
 
-## Definicja funkcji pomocniczych
-W naszym projekcie zastosujemy zasadę *seperation of concerns*:
-- potrzebujemy modułów: `fs` i `path`,
-- zdefiniujemy pomocnicze funkcje (`utils/fileUtiles.ts`):
-  - `readJSON` ,
-  - `writeJSON`,
-- utwórzymy nowy folder `src/utlis`
-- wewnątrz tego folderu utwórzymy plik `fileUtils.ts`
+## 2. Funkcje pomocnicze – `src/utils/fileUtils.ts`
+
+Zgodnie z zasadą ***Separation of Concerns*** nie chcemy mieszać operacji na systemie plików bezpośrednio z logiką endpointów HTTP. Wydzielimy je do osobnego modułu narzędziowego:
+1. Utwórz folder **`src/utils`**.
+2. Wewnątrz utwórz plik **`fileUtils.ts`** z dwiema funkcjami: `readJSON` oraz `writeJSON`, wykorzystując wbudowane moduły Node.js **`node:fs`** i **`node:path`**.
 
 ```ts
-import fs from "fs"
-import path from "path"
+import fs from "node:fs";
+import path from "node:path";
 
-
-export function readJSON(fileName: string): any[] {
-    const filePath = path.join(__dirname, "..", "data", fileName)
-    const data = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(data);
+function getDataFilePath(fileName: string): string {
+  // __dirname = .../src/utils  ->  ".." cofa do .../src  ->  "data" wchodzi do .../src/data
+  return path.join(__dirname, "..", "data", fileName);
 }
 
-export function writeJSON(fileName: string, data:any[]): void {
-    const filePath = path.join(__dirname, "..", "data", fileName)
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+export function readJSON<T>(fileName: string): T[] {
+  const filePath = getDataFilePath(fileName);
+  const rawData = fs.readFileSync(filePath, "utf-8");
+  return JSON.parse(rawData) as T[];
+}
+
+export function writeJSON<T>(fileName: string, data: T[]): void {
+  const filePath = getDataFilePath(fileName);
+  // null = brak własnego filtra kluczy, 2 = wcięcie na 2 spacje (czytelny format pliku)
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
 }
 ```
 
-## `GET` - refaktoryzacja kodu w `routes/games.ts`
-Zakomentujmy wszystkie `route.`
+:::tip Co oznacza `<T>` w `readJSON<T>` i `writeJSON<T>`?
+**`<T>`** to **typ generyczny** (*generic*) w TypeScript – swego rodzaju „parametr typu”. Zamiast tracić kontrolę typów przez `any[]`, przy wywołaniu podajemy konkretny interfejs:
 
-### Refactoryzacja `GET /games`
-Plik `routes/games.ts` bez części zakomentowanej, ale z nowym kodem:
 ```ts
-import express, {Request, Response} from "express";
-import{ readJSON, writeJSON } from "../utils/fileUtils";
+const games = readJSON<Game>("gamesData.json"); // TypeScript wie, że `games` ma typ Game[]!
+```
+
+Dzięki temu te same dwie funkcje mogą jutro obsłużyć np. `readJSON<User>("usersData.json")` – z pełnym podpowiadaniem pól w WebStorm.
+:::
+
+:::note Co robi `JSON.stringify(data, null, 2)`?
+- Samo `JSON.stringify(data)` zapisuje całą tablicę w **jednej długiej linijce** bez spacji.
+- Trzeci argument `2` włącza ładne formatowanie (*pretty-printing*) z wcięciem na **2 spacje**, dzięki czemu po otwarciu `gamesData.json` od razu widzisz zmiany zapisane przez serwer.
+:::
+
+---
+
+## 3. Refaktoryzacja tras w `src/routes/games.ts`
+
+Przebudujemy teraz kolejno wszystkie endpointy w `src/routes/games.ts`, zamieniając statyczny import tablicy `games` na wywołania `readJSON<Game>(FILE_NAME)` oraz `writeJSON(FILE_NAME, games)`.
+
+### Nagłówek pliku i podpięcie middleware
+
+```ts
+import express, { Request, Response } from "express";
+import type { Game } from "../models/game";
+import { readJSON, writeJSON } from "../utils/fileUtils";
+import { queryDebugger } from "../middlewares/QueryDebugger";
+import { validateGame } from "../middlewares/GameValidator";
 
 const router = express.Router();
-const fileName = "gamesData.json";
+const FILE_NAME = "gamesData.json";
 
+// Middleware specyficzne dla gier (z poprzedniej lekcji)
+router.use(queryDebugger);
+router.use(validateGame);
+```
 
+### Refaktoryzacja `GET /games` oraz `GET /games/:id`
+
+```ts
+// GET /games (oraz filtrowanie np. GET /games?year=1984&platform=Atari)
 router.get("/", (req: Request, res: Response) => {
-    const games = readJSON(fileName)
-    const {year, platform} = req.query;
-    console.log(year, platform)
+  try {
+    const games = readJSON<Game>(FILE_NAME);
+    const { year, platform } = req.query;
 
-    if(!year && !platform) return res.json(games)
+    let maxYear: number | undefined;
+    if (typeof year === "string") {
+      maxYear = Number(year);
+      if (Number.isNaN(maxYear)) {
+        return res.status(400).json({ message: "Query parameter 'year' must be a number" });
+      }
+    }
 
-    const filteredGames = games.filter(g => {
-        if (year && g.year > Number(year))  return false
+    const filteredGames = games.filter((game) => {
+      if (maxYear !== undefined && game.year > maxYear) {
+        return false;
+      }
 
-        if(platform){
-            if (typeof platform === "string"){
-                const queryPlatform = platform.toLowerCase();
-                const gamePlatform = g.platform.toLowerCase();
-                if(!gamePlatform.includes(queryPlatform)) return false;
-            }
+      if (typeof platform === "string") {
+        const queryPlatform = platform.toLowerCase();
+        const gamePlatform = game.platform.toLowerCase();
+        if (!gamePlatform.includes(queryPlatform)) {
+          return false;
         }
-        return true
+      }
+
+      return true;
     });
+
     res.json(filteredGames);
+  } catch (error) {
+    console.error("Error reading games:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
-//...
+// GET /games/:id
+router.get("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid game ID" });
+    }
 
+    const games = readJSON<Game>(FILE_NAME);
+    const game = games.find((g) => g.id === id);
+
+    if (!game) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    res.json(game);
+  } catch (error) {
+    console.error("Error reading game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+```
+
+Przetestuj w HTTP Client zapytania `GET http://localhost:3000/games` oraz `GET http://localhost:3000/games/3` – oba powinny zwrócić dane odczytane bezpośrednio z pliku `gamesData.json`.
+
+### Refaktoryzacja `POST /games`
+
+Ponieważ nad trasami działa już middleware `validateGame`, mamy pewność, że pola `title`, `year`, `platform` i `genre` zostały zweryfikowane:
+
+```ts
+// POST /games
+router.post("/", (req: Request, res: Response) => {
+  try {
+    const { title, year, platform, genre } = req.body;
+
+    // 1. Odczytujemy aktualny stan z pliku JSON
+    const games = readJSON<Game>(FILE_NAME);
+
+    // 2. Tworzymy nowy obiekt gry (nie ufamy ewentualnemu polu `id` z req.body)
+    const newGame: Game = {
+      id: Date.now(),
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    games.push(newGame);
+
+    // 3. Zapisujemy zaktualizowaną tablicę z powrotem do pliku JSON
+    writeJSON(FILE_NAME, games);
+
+    res.status(201).json(newGame);
+  } catch (error) {
+    console.error("Error creating game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+```
+
+Wyślij żądanie `POST` w WebStorm HTTP Client, a następnie otwórz plik **`src/data/gamesData.json`** w edytorze – nowa gra powinna pojawić się fizycznie na końcu pliku i **przetrwać restart serwera**!
+
+### Refaktoryzacja `PUT /games/:id` i `PATCH /games/:id`
+
+```ts
+// PUT /games/:id (pełna aktualizacja – pola zweryfikowane przez validateGame)
+router.put("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid game ID" });
+    }
+
+    const games = readJSON<Game>(FILE_NAME);
+    const index = games.findIndex((g) => g.id === id);
+
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body;
+    const updatedGame: Game = {
+      id,
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    games[index] = updatedGame;
+    writeJSON(FILE_NAME, games);
+
+    res.json(updatedGame);
+  } catch (error) {
+    console.error("Error updating the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// PATCH /games/:id (częściowa aktualizacja)
+router.patch("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid game ID" });
+    }
+
+    const games = readJSON<Game>(FILE_NAME);
+    const game = games.find((g) => g.id === id);
+
+    if (!game) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body ?? {};
+    const updates: Partial<Omit<Game, "id">> = {};
+
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({ message: "Invalid 'title'" });
+      }
+      updates.title = title.trim();
+    }
+
+    if (year !== undefined) {
+      if (typeof year !== "number" || !Number.isInteger(year)) {
+        return res.status(400).json({ message: "Invalid 'year'" });
+      }
+      updates.year = year;
+    }
+
+    if (platform !== undefined) {
+      if (typeof platform !== "string" || !platform.trim()) {
+        return res.status(400).json({ message: "Invalid 'platform'" });
+      }
+      updates.platform = platform.trim();
+    }
+
+    if (genre !== undefined) {
+      if (typeof genre !== "string" || !genre.trim()) {
+        return res.status(400).json({ message: "Invalid 'genre'" });
+      }
+      updates.genre = genre.trim();
+    }
+
+    Object.assign(game, updates);
+    writeJSON(FILE_NAME, games);
+
+    res.json(game);
+  } catch (error) {
+    console.error("Error patching the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+```
+
+### Refaktoryzacja `DELETE /games/:id`
+
+Zwróć uwagę na kolejność: najpierw walidujemy `id`, a dopiero jeśli jest poprawne, wykonujemy odczyt dysku (`readJSON`). Nie ma sensu czytać pliku dla błędnego żądania `/games/abc`.
+
+```ts
+// DELETE /games/:id
+router.delete("/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        message: "Invalid ID value — please provide a positive integer.",
+      });
+    }
+
+    const games = readJSON<Game>(FILE_NAME);
+    const index = games.findIndex((g) => g.id === id);
+
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const deletedGame = games.splice(index, 1)[0];
+    writeJSON(FILE_NAME, games);
+
+    res.json({
+      message: "Game deleted successfully!",
+      deleted: deletedGame,
+    });
+  } catch (error) {
+    console.error("Error deleting the game:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
 
 export default router;
 ```
-Sprawdź, czy `request` `GET http://localhost:3000/games` zwróci listę gier, bo powinien.
 
-### Refactoryzacja `GET /games/3`
-Pod poprzednią metodą dopisujemy:
-```ts
-router.get("/:id", (req: Request, res: Response) => {
-    const games = readJSON(fileName)
-    const id = Number(req.params.id);
-    const game = games.find(g => g.id === Number(req.params.id));
-    if (!game) return res.status(404).json({ message: "Game not found" });
-    res.json(game);
-});
+---
 
+## 4. Ważna poprawka dla `nodemon`!
+
+:::warning Dlaczego `nodemon` restartuje serwer przy każdym `POST` / `PUT` / `DELETE`?
+Domyślnie `nodemon` obserwuje również pliki `.json`. Kiedy wywołujesz `writeJSON()`, modyfikujesz `src/data/gamesData.json` – a `nodemon` traktuje to jak edycję kodu i za każdym razem restartuje cały serwer!
+
+Aby temu zapobiec, dodaj flagę `--ignore` w skrypcie `dev` w pliku **`package.json`**:
+
+```json
+{
+  "scripts": {
+    "dev": "nodemon --ignore src/data/*.json --exec ts-node src/app.ts",
+    "build": "tsc",
+    "start": "node dist/app.js",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  }
+}
 ```
-Sprawdzamy, żę faktycznie działa.
+:::
 
+---
 
+## 5. Dlaczego plik JSON to tylko przystanek przed prawdziwą bazą danych?
 
-## Refaktoryzacja `POST /games`
-```ts
-router.post("/", (req: Request, res: Response) => {
-    console.log(req.body) // w konsoli podglądamy wartość po działąniu express.json()
-    try{
-        // POBIERAMY DANE Z "BAZY" json
-        const games: Game[] = readJSON(fileName);
+Zapis do pliku JSON świetnie sprawdza się podczas nauki i w małych skryptach, ale w realnych aplikacjach produkcyjnych ma trzy istotne ograniczenia:
+1. **Blokowanie pętli zdarzeń (*Event Loop*):** synchroniczne funkcje `fs.readFileSync` i `fs.writeFileSync` zatrzymują cały serwer Node.js na czas operacji dyskowej. W produkcji używa się wersji asynchronicznych (`fs/promises` + `async/await`).
+2. **Brak obsługi współbieżności (*race conditions*):** jeśli dwaj użytkownicy wyślą `POST /games` w tej samej milisekundzie, obaj wczytają starą wersję pliku, a drugi zapis **nadpisze** zmianę pierwszego.
+3. **Wydajność:** aby zmienić jedno pole jednej gry wśród 100 000 rekordów, trzeba wczytać i nadpisać cały plik od zera.
 
-        const newGame: Game = {
-            id: Date.now(),
-            ...req.body
-        };
+Właśnie te problemy rozwiązują bazy danych takie jak **PostgreSQL**, **SQLite** czy **MongoDB** – a dzięki temu, że zamknęliśmy operacje na plikach w `fileUtils.ts`, przejście na bazę danych będzie kolejną czystą refaktoryzacją.
 
-        games.push(newGame); // dodajemy do naszej listy jakby bazy danych
+---
 
-        // ZAPISUJEMY DANE W "BAZIE" json
-        writeJSON(fileName, games);
+## Zadania do samodzielnego przetestowania
 
-        res.status(201).json(newGame); // zwracamy nowy obiekt z kodem 201
-    }catch(error){
-        if(error instanceof Error){
-            res.status(500).json({message: error.message});
-        }else{
-            console.error(error);
-        }
-    }
-})
-```
-
-Sprawdzamy wbudowanym klientem, czy faktycznie nowy zasób zostanie zapisany do pliku `gamesData.json`.
-
-## Refaktoryzacja `PUT` i `PATCH`
-```ts
-
-router.put("/:id", (req, res) => {
-    try {
-        const id = Number(req.params.id); // parsowanie id: string -> id: int
-        const games: Game[] = readJSON(fileName);
-
-        const index = games.findIndex(g => g.id === id); // zwraca index albo -1
-        if (index === -1) return res.status(404).json({message: "Game not found"});
-
-        games[index] = {id, ...req.body};
-        writeJSON(fileName, games);
-
-        res.json(games[index]);
-    } catch (error) {
-        console.error("Error updating the game", error); // Log do konsoli
-        res.status(500).json({ message: "Internal server error" }); // Odpowiedź dla klienta
-    }
-});
-
-router.patch("/:id", (req, res) => {
-    try{
-        const id = Number(req.params.id);
-        const games: Game[] = readJSON(fileName);
-        const game = games.find(g => g.id === id);
-        if (!game) return res.status(404).send("Game not found");
-
-        Object.assign(game, req.body); // aktualizacja tylko podanych pól
-        // ZAPIS DO "BAZY" json
-        writeJSON(fileName, games);
-
-        res.json(game);
-    }catch(error){
-        console.error(error)
-    }
-});
-
-```
-Sprawdzamy, czy działa.
-
-## Reafaktoryzacja `DELETE`
-```ts
-
-router.delete("/:id", (req: Request, res: Response) => {
-    try {
-        const id = Number(req.params.id);
-        const games: Game[] = readJSON(fileName);
-
-        // Walidacja ID
-        if (isNaN(id) || id <= 0) {
-            return res.status(400).json({ message: "Invalid ID value — please provide a positive integer." });
-        }
-
-        const index = games.findIndex(g => g.id === id);
-        if (index === -1) {
-            return res.status(404).json({ message: "Game not found" });
-        }
-
-        // Usuń grę
-        const deletedGame = games.splice(index, 1)[0];
-        writeJSON(fileName, games);
-
-        res.json({
-            message: "Game deleted successfully!",
-            deleted: deletedGame
-        });
-    } catch (error) {
-        console.error("Error deleting the game: ", error);
-        res.status(500).json({ message: "Internal server error" });
-    }
-});
-```
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+1. **Test trwałości danych:** wyślij `POST /games` (dodaj nową grę), **zatrzymaj serwer (`Ctrl+C`)**, uruchom go ponownie (`npm run dev`) i wyślij `GET /games`. Potwierdź, że dodana gra nadal znajduje się na liście.
+2. **Przetestuj obsługę błędu odczytu:** celowo usuń na chwilę zamykający nawias `]` w `gamesData.json` i wyślij `GET /games`. Zobacz, jak `try/catch` wyłapuje `SyntaxError` z `JSON.parse()` i zwraca status `500` zamiast wyłączyć serwer (następnie cofnij zmianę w pliku JSON).
+3. **Przerób `fileUtils.ts` na wersję asynchroniczną (dla chętnych):** zamień `fs.readFileSync` / `fs.writeFileSync` na `fs.promises.readFile` / `fs.promises.writeFile` z `async/await` i zaktualizuj wywołania w `src/routes/games.ts`.

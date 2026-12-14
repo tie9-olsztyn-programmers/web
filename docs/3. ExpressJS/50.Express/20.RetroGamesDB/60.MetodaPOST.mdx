@@ -1,29 +1,37 @@
 ---
 title: Metoda POST
+description: Obsługa żądań POST w Express.js i TypeScript – dodawanie nowych zasobów, rola middleware express.json(), walidacja req.body, generowanie ID oraz kod statusu 201 Created.
 ---
 
-# Metoda POST
-## Definicja
-Co to jest metoda POST
-- Metoda POST służy do wysyłania danych z klienta (np. przeglądarki, aplikacji) do serwera.
-- Najczęściej używa się jej, gdy chcemy dodać nowy zasób (np. nową grę, użytkownika, komentarz).
+# Metoda `POST`
 
-:::tip **Metafora***:
-Wyobraź sobie, że:
-- serwer Express to biuro przyjęć zamówień w restauracji
-- `GET` przychodzisz i mówisz: „Pokaż mi menu.”
-- `POST` mówisz: „Oto moje zamówienie — zapisz je w systemie.”
-- Czyli: `POST` = „Wyślij dane do serwera, żeby coś nowego powstało lub zostało zapisane.”
+## Czym jest metoda `POST`?
+
+- Metoda **`POST`** służy do **wysyłania danych z klienta** (przeglądarki, aplikacji mobilnej, klienta HTTP) **na serwer**.
+- Najczęściej wykorzystuje się ją do **tworzenia nowego zasobu** – np. dodania nowej gry, rejestracji użytkownika czy zapisania komentarza.
+- W przeciwieństwie do `GET`, żądanie `POST` przesyła dane w **ciele żądania (*body*)**, a nie w adresie URL, i **modyfikuje stan danych** po stronie serwera.
+
+:::tip Metafora restauracji 🍽️
+Wyobraź sobie, że serwer Express.js to restauracja:
+- **`GET`** – zaglądasz do menu: *„Pokaż mi, jakie dania są dostępne.”*
+- **`POST`** – składasz zamówienie: *„Oto moje zamówienie – zapisz je w systemie i przekaż do kuchni.”*
+
+W skrócie: **`POST`** = *„Wyślij dane na serwer, aby utworzyć i zapisać nowy obiekt.”*
 :::
 
+---
 
-## Middleware `app.use(express.json())` w działaniu POST
-Załóżmy, że `client` wysyła `request` z metodą `POST`.
-Pod *endpoint* `/games` metodą `POST` są przesyłane dane w formacie JSON:
-(Dodajmy ten kod do naszego pliku `.http`.)
-```http request
-POST /games
+## Jak działa `app.use(express.json())` przy żądaniu `POST`?
+
+Załóżmy, że klient wysyła żądanie `POST` pod adres `/games` z danymi nowej gry w formacie JSON:
+
+```http
+@baseUrl = http://localhost:3000
+
+### Dodaj nową grę
+POST {{baseUrl}}/games
 Content-Type: application/json
+Accept: application/json
 
 {
   "title": "Doom",
@@ -33,55 +41,160 @@ Content-Type: application/json
 }
 ```
 
-W naszej aplikacji mamy uruchomionego middleware: `app.use(express.json());`
-Pełni on funkcję tłumacza między siecią a naszą aplikacją.
-Działa on w następujący sposób:
-1. Odbiera surowe dane JSON z ciała żądania (ciąg znaków).
-2. Sprawdza, czy nagłówek to `Content-Type = application/json`.
-    - Jeśli tak — automatycznie parsuje (konwertuje) JSON na obiekt JavaScript.
-    - Wstawia ten obiekt do właściwości `req.body`.
-3. Przekazuje żądanie dalej (`next()`), już z gotowymi danymi.
+Zarejestrowany wcześniej w `src/app.ts` middleware `app.use(express.json())` pełni rolę tłumacza między siecią a naszym kodem TypeScript:
 
+1. Sprawdza nagłówek `Content-Type` przychodzącego żądania.
+2. Jeśli ma wartość **`application/json`**, odczytuje surowe bajty z ciała żądania i parsuje tekst JSON na zwykły obiekt JavaScript.
+3. Zapisuje gotowy obiekt we właściwości **`req.body`**.
+4. Wywołuje **`next()`**, przekazując sterowanie do naszego endpointu `app.post("/games", ...)`.
 
-## Dopiszmy metodę `POST` do naszego endpointu `/games`
-W pliku `app.ts`:
+```text
+Klient (JSON tekst) ──► express.json() ──► req.body (obiekt JS) ──► app.post("/games", ...)
+```
+
+:::warning Bez nagłówka `Content-Type: application/json` to nie zadziała!
+Jeśli w pliku `.http` zapomnisz dopisać `Content-Type: application/json`, middleware `express.json()` zignoruje ciało żądania, a `req.body` pozostanie puste (`undefined`).
+:::
+
+---
+
+## Implementacja `POST /games` w `src/app.ts`
+
+Najpierw upewnij się, że na górze pliku `src/app.ts` zaimportowałeś interfejs `Game` z folderu `models`:
+
+```ts
+import express, { Request, Response } from "express";
+import { games } from "./data/gamesData";
+import type { Game } from "./models/game";
+```
+
+Następnie dopisz obsługę metody `POST` dla ścieżki `/games`:
+
 ```ts
 app.post("/games", (req: Request, res: Response) => {
-    console.log(req.body) // w konsoli podglądamy wartość po działąniu express.json()
-   try{
-        const {title, year, platform, genre} = req.body;
+  console.log("Otrzymane req.body:", req.body); // podgląd danych po działaniu express.json()
 
+  try {
+    // Zabezpieczenie (?? {}) na wypadek, gdyby req.body było undefined
+    const { title, year, platform, genre } = req.body ?? {};
 
-        if (!title || !year || !platform || !genre) {
-            return res.status(400).json({message: "Missing required fields"});
-        }
-
-        const newGame: Game = {
-            id: Date.now(),
-            title,
-            year,
-            platform,
-            genre,
-        };
-
-        games.push(newGame); // dodajemy do naszej listy jakby bazy danych
-        res.status(201).json(newGame); // zwracamy nowy obiekt z kodem 201
-    }catch(error){
-        if(error instanceof Error){
-            res.status(500).json({message: error.message});
-        }else{
-            console.error(error);
-        }
-
+    // 1. Walidacja wymaganych pól
+    if (!title || !year || !platform || !genre) {
+      return res.status(400).json({ message: "Missing required fields" });
     }
 
-})
+    // 2. Walidacja typów w czasie działania programu (runtime)
+    if (
+      typeof title !== "string" ||
+      typeof platform !== "string" ||
+      typeof genre !== "string" ||
+      typeof year !== "number"
+    ) {
+      return res.status(400).json({ message: "Invalid field types" });
+    }
+
+    // 3. Utworzenie nowego obiektu gry
+    const newGame: Game = {
+      id: Date.now(),
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    // 4. Zapis w naszej liście w pamięci (symulacja bazy danych)
+    games.push(newGame);
+
+    // 5. Zwrot nowo utworzonego zasobu ze statusem 201 Created
+    res.status(201).json(newGame);
+  } catch (error) {
+    console.error("Błąd podczas dodawania gry:", error);
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
+  }
+});
 ```
-Ponieważ zapytanie do serwera z metodą `POST` już napisaliśmy, wyślijmy je i sprawdźmy,
-czy wszystko działa.
 
+---
 
+## Ważne szczegóły, na które warto zwrócić uwagę
 
+:::info Dlaczego zwracamy kod `201 Created` i cały obiekt `newGame`?
+- **`201 Created`** (zamiast zwykłego `200 OK`) to standardowy kod REST oznaczający, że serwer **pomyślnie utworzył nowy zasób**.
+- **Odsyłamy obiekt `newGame`**, ponieważ klient wysłał tylko `title`, `year`, `platform` i `genre` – dopiero z odpowiedzi serwera dowiaduje się, jaki numer **`id`** został nadany nowemu wpisowi.
+:::
 
+:::tip Dlaczego generujemy ID przez `Date.now()`, a nie `games.length + 1`?
+Na pierwszy rzut oka `games.length + 1` wydaje się prostsze, ale prowadzi do **duplikatów ID**, gdy dodamy usuwanie gier (`DELETE`):
+1. Masz gry o ID: `1, 2, 3` (`length === 3`).
+2. Usuwasz grę o ID `2` → zostają gry `1, 3` (`length === 2`).
+3. Dodajesz nową grę z `id = games.length + 1` → dostaje ID `3`, które **już istnieje**!
 
+`Date.now()` zwraca aktualny znacznik czasu w milisekundach (np. `1733256360123`), co dla prostej aplikacji w pamięci daje praktycznie unikalny identyfikator. *(Alternatywą dla kolejnych liczb jest `Math.max(0, ...games.map(g => g.id)) + 1`, a w prawdziwych bazach danych ID nadaje silnik bazy lub funkcja `crypto.randomUUID()`.)*
+:::
 
+:::warning Dlaczego sprawdzamy `typeof`, skoro mamy TypeScript?
+TypeScript sprawdza typy **wyłącznie przed uruchomieniem programu** (na etapie kompilacji). Po uruchomieniu serwera działa już czysty JavaScript, a dane przychodzące z sieci w `req.body` mogą mieć **dowolny kształt** (np. klient może wysłać `"year": "tysiąc dziewięćset dziewięćdziesiąt trzy"`). Dlatego dane przychodzące od użytkownika z zewnątrz zawsze trzeba walidować w czasie działania aplikacji (*runtime*).
+:::
+
+---
+
+## Testowanie w pliku `requests/games-requests.http`
+
+Dopisz do pliku `requests/games-requests.http` zapytania testujące zarówno poprawny scenariusz, jak i obsługę błędów:
+
+```http
+@baseUrl = http://localhost:3000
+
+### 1. Dodaj nową grę (oczekiwany status: 201 Created)
+POST {{baseUrl}}/games
+Content-Type: application/json
+Accept: application/json
+
+{
+  "title": "Doom",
+  "year": 1993,
+  "platform": "PC",
+  "genre": "Shooter"
+}
+
+### 2. Sprawdź listę gier – "Doom" powinien pojawić się na końcu
+GET {{baseUrl}}/games
+Accept: application/json
+
+### 3. Test błędu 400 – brakujące pole "genre"
+POST {{baseUrl}}/games
+Content-Type: application/json
+
+{
+  "title": "Tetris",
+  "year": 1984,
+  "platform": "Electronika 60"
+}
+
+### 4. Test błędu 400 – błędny typ pola "year" (string zamiast number)
+POST {{baseUrl}}/games
+Content-Type: application/json
+
+{
+  "title": "Tetris",
+  "year": "1984",
+  "platform": "Electronika 60",
+  "genre": "Puzzle"
+}
+```
+
+### Jak zweryfikować działanie?
+1. Uruchom zapytanie **#1 (`POST`)** – powinieneś otrzymać status `201 Created` oraz obiekt gry z wygenerowanym polem `id`.
+2. Uruchom zapytanie **#2 (`GET`)** – na końcu listy powinna znaleźć się nowo dodana gra *Doom*.
+3. Uruchom zapytania **#3 i #4** – serwer powinien odrzucić oba statusem `400 Bad Request`.
+
+*(Pamiętaj: ponieważ lista `games` znajduje się w pamięci RAM, zapisanie dowolnego pliku `.ts` i restart serwera przez `nodemon` przywróci pierwotną listę 8 gier.)*
+
+---
+
+## Zadania do samodzielnego przetestowania
+
+1. **Blokada duplikatów (`409 Conflict`):** przed dodaniem gry sprawdź (np. za pomocą `games.some(...)`), czy w bazie istnieje już gra o takim samym tytule (bez rozróżniania wielkości liter). Jeśli tak, zwróć status **`409`** z komunikatem `{ message: "Game already exists" }`.
+2. **Walidacja zakresu roku:** dopisz warunek sprawdzający, czy `year` mieści się w sensownym przedziale (np. od `1950` do bieżącego roku `new Date().getFullYear()`). Jeśli nie – zwróć `400 Bad Request`.
+3. **Przetestuj brak nagłówka `Content-Type`:** skopiuj zapytanie #1, usuń z niego linię `Content-Type: application/json` i sprawdź w terminalu serwera, co wypisze `console.log("Otrzymane req.body:", req.body)`.

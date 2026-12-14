@@ -1,75 +1,101 @@
 ---
-title: Atualizacja `PUT`, `PATCH`
+title: Aktualizacja danych – PUT i PATCH
+description: Aktualizacja zasobów w REST API za pomocą metod PUT i PATCH w Express.js i TypeScript – operator rozproszenia (spread), Object.assign(), ochrona pola id oraz walidacja danych.
 ---
 
+# Aktualizacja danych – `PUT` i `PATCH`
 
-# Aktualizacja
-Zasoby mogą być aktualizowane za pomocę metod `PUT` i `PATCH`.
+Do modyfikowania istniejących zasobów w REST API służą dwie metody HTTP: **`PUT`** oraz **`PATCH`**. Obie zmieniają dane na serwerze, ale różnią się zakresem aktualizacji.
 
-| **Metoda** | **Typ aktualizacji** | **Opis działania** | **Przykład użycia** |
-|-------------|----------------------|---------------------|----------------------|
-| **PUT** | Pełna aktualizacja | Zastępuje **cały obiekt** nowymi danymi. Jeśli nie podasz jakiegoś pola, zostanie ono usunięte. | Wysyłasz wszystkie pola gry, nawet te, które się nie zmieniły. |
-| **PATCH** | Częściowa aktualizacja | Zmienia **tylko te pola**, które zostały przesłane w żądaniu. Pozostałe dane pozostają bez zmian. | Wysyłasz tylko jedno pole, np. `rating`. |
+| Metoda | Typ aktualizacji | Opis działania | Przykład użycia w `RetroGamesDB` |
+| --- | --- | --- | --- |
+| **`PUT`** | **Pełna aktualizacja** | Zastępuje **cały obiekt** nową wersją. Klient musi przesłać komplet pól zasobu – brakujące pola znikną lub zostaną odrzucone błędem `400`. | Wysyłasz kompletny obiekt gry (`title`, `year`, `platform`, `genre`), nawet jeśli zmieniło się tylko jedno pole. |
+| **`PATCH`** | **Częściowa aktualizacja** | Zmienia **wyłącznie te pola**, które zostały przesłane w ciele żądania. Pozostałe pola pozostają bez zmian. | Wysyłasz wyłącznie zmieniane pole, np. `{ "year": 1985 }`. |
 
-## Metoda `PUT`
-### Destrukturalizacja obiektu
+---
+
+## 1. Metoda `PUT` (pełna aktualizacja)
+
+### Operator rozproszenia (*spread operator* `...`)
+
+Zanim napiszemy trasę `PUT`, przypomnijmy sobie działanie **operatora rozproszenia (`...`)** na obiektach w JavaScript/TypeScript. Pozwala on kopiować pola jednego obiektu do drugiego oraz nadpisywać wybrane wartości – **decyduje kolejność (późniejsze pole wygrywa)**:
+
 ```ts
-let dog = {name:"Reksio", age:10}
-let tmp = {age:0}
+const dog = { name: "Reksio", age: 10 };
+const tmp = { age: 0 };
 
-let puppy = {...dog, ...tmp} // { name: "Reksio", age: 0 } dog nadpisywany przez tmp
-let notPuppy = {...tmp, ...dog} // { age: 10, name: "Reksio" } tmp nadpisywany przez dog
+const puppy = { ...dog, ...tmp };    // { name: "Reksio", age: 0 } -> tmp nadpisuje age z dog
+const notPuppy = { ...tmp, ...dog }; // { age: 10, name: "Reksio" } -> dog nadpisuje age z tmp
 
-let dogWithId = {id: 10, ...dog} // { id: 10, name: "Reksio", age: 10 }
+const dogWithId = { ...dog, id: 10 }; // { name: "Reksio", age: 10, id: 10 } -> id na końcu gwarantuje wartość 10
 ```
 
+:::note Nie myl ze sobą dwóch podobnych nazw!
+- **Operator rozproszenia (*spread*):** `{ ...dog, age: 0 }` – **składa** nowy obiekt, kopiując pola istniejącego obiektu.
+- **Destrukturyzacja (*destructuring*):** `const { name, age } = dog` – **rozpakowuje** pola obiektu do osobnych zmiennych.
+:::
 
-### Definicja trasy z `PUT`
+### Definicja trasy `PUT /games/:id` – wersja podstawowa (do eksperymentu)
+
+Dodajmy najpierw prostą wersję `PUT` w pliku `src/app.ts`, aby w praktyce zobaczyć, jak działa pełne nadpisanie obiektu:
 
 ```ts
-app.put("/games/:id", (req, res) => {
-    try {
-        const id = Number(req.params.id); // parsowanie id: string -> id: int
-        const index = games.findIndex(g => g.id === id); // zwraca index albo -1
-        if (index === -1) return res.status(404).send("Game not found");
-
-        games[index] = { id, ...req.body }; // nadpisujemy obiekt gry pozostawiamy id bez zmian
-        res.json(games[index]);
-    } catch (error) {
-        console.error("Błąd aktualizacji gry:", error); // Log do konsoli
-        res.status(500).json({ message: "Wewnętrzny błąd serwera" }); // Odpowiedź dla klienta
+app.put("/games/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (Number.isNaN(id)) {
+      return res.status(400).json({ message: "Invalid game ID" });
     }
-});
 
+    const index = games.findIndex((g) => g.id === id); // zwraca indeks w tablicy albo -1
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    // UWAGA na kolejność: `id` stawiamy NA KOŃCU, aby klient nie mógł nadpisać ID w req.body!
+    games[index] = { ...req.body, id };
+    res.json(games[index]);
+  } catch (error) {
+    console.error("Błąd aktualizacji gry:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
 ```
 
+:::warning Dlaczego `{ ...req.body, id }`, a nie `{ id, ...req.body }`?
+Gdybyś napisał `{ id, ...req.body }`, a klient wysłałby w JSON-ie `{ "id": 999, "title": "Mario" }`, to pole `id` z `req.body` **nadpisałoby** oryginalne `id` z adresu URL! Umieszczenie `id` na końcu (`{ ...req.body, id }`) gwarantuje, że identyfikator zasobu zawsze pozostanie nienaruszony.
+:::
 
-### Zapytania do serwera - poprawne
-```http request
+### Testy w pliku `requests/games-requests.http`
 
-### aktualizacja przez put
-# zmienimy title, year
+#### Poprawne zapytanie `PUT` (komplet pól)
+
+```http
+@baseUrl = http://localhost:3000
+
+### Pełna aktualizacja gry o ID 1 przez PUT
 PUT {{baseUrl}}/games/1
 Content-Type: application/json
+Accept: application/json
 
 {
   "title": "Mario Po Polsku",
-  "year": 3993,
+  "year": 1993,
   "platform": "PC",
-  "genre": "Shooter"
+  "genre": "Platform"
 }
 
-### pytamy o grę z indeksem 1
+### Sprawdź zaktualizowaną grę o ID 1
 GET {{baseUrl}}/games/1
 Accept: application/json
-
 ```
 
-### Zapytania do serwera - niepoprawne
+#### Pułapka: niepełne zapytanie `PUT`
 
-```http request
-### zapytanie, które zniszczy grę id=2
-# chcieliśmy zamienić tytuł na same duże litery
+Zobacz, co stanie się z grą o ID `2` (*Pong*), jeśli przez `PUT` wyślesz tylko samo pole `title`:
+
+```http
+### Zapytanie, które nadpisze grę ID 2 i usunie pozostałe pola!
 PUT {{baseUrl}}/games/2
 Content-Type: application/json
 
@@ -77,82 +103,206 @@ Content-Type: application/json
   "title": "PONG"
 }
 
-### sprawdzamy grę id=2
+### Sprawdź stan gry ID 2 po niepełnym PUT
 GET {{baseUrl}}/games/2
 Accept: application/json
 ```
 
+W odpowiedzi dostaniesz wyłącznie `{ "title": "PONG", "id": 2 }` – pola `year`, `platform` i `genre` **zostały bezpowrotnie utracone**, co łamie nasz kontrakt typu `Game`!
 
+### Jak napisać bezpieczną trasę `PUT` (wersja produkcyjna)?
 
-## Metoda `PATCH`
-### Metoda `Object.assign`
+W prawdziwym API nie możemy pozwolić, by błędne zapytanie `PUT` uszkodziło strukturę danych ani wstrzyknęło losowe pola (np. `"admin": true`). Dlatego w `PUT` **wymagamy kompletu pól** i budujemy nowy obiekt jawnie:
+
+```ts
+app.put("/games/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (Number.isNaN(id)) {
+      return res.status(400).json({ message: "Invalid game ID" });
+    }
+
+    const index = games.findIndex((g) => g.id === id);
+    if (index === -1) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body ?? {};
+
+    // PUT wymaga kompletnego zestawu pól
+    if (
+      typeof title !== "string" ||
+      typeof platform !== "string" ||
+      typeof genre !== "string" ||
+      typeof year !== "number"
+    ) {
+      return res.status(400).json({
+        message: "PUT requires all valid fields: title, year, platform, genre",
+      });
+    }
+
+    const updatedGame: Game = {
+      id,
+      title: title.trim(),
+      year,
+      platform: platform.trim(),
+      genre: genre.trim(),
+    };
+
+    games[index] = updatedGame;
+    res.json(updatedGame);
+  } catch (error) {
+    console.error("Błąd aktualizacji gry:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+```
+
+Teraz niepełne zapytanie `{ "title": "PONG" }` zostanie odrzucone czytelnym błędem **`400 Bad Request`**, zamiast uszkodzić obiekt gry.
+
+---
+
+## 2. Metoda `PATCH` (częściowa aktualizacja)
+
+### Metoda `Object.assign()`
+
 :::tip Co to jest `Object.assign()`?
-- `Object.assign(target, source1, source2, ...)`
-- kopiuje własne pola z jednego lub wielu obiektów źródłowych do obiektu docelowego (`target`).
-
+`Object.assign(target, source1, source2, ...)` kopiuje własne właściwości z jednego lub wielu obiektów źródłowych (`source`) do obiektu docelowego (`target`) i zwraca zmodyfikowany `target`.
 :::
 
 ```ts
-let dog = {name:"Reksio", age:10}
-let objectPuppy = {age: 1, id:20}
-Object.assign(objectPuppy, dog) // { age: 10, id: 20, name: "Reksio" }
+const dog = { name: "Reksio", age: 10 };
+const objectPuppy = { age: 1, id: 20 };
 
-let newDog = Object.assign({}, dog, {age:99}, {age:222}) //{ name: "Reksio", age: 222 }
+// Modyfikuje obiekt objectPuppy w miejscu!
+Object.assign(objectPuppy, dog);
+// objectPuppy === { age: 10, id: 20, name: "Reksio" }
 
-let student = {name: "Zdzisław", age: 15, class: 3}
-Object.assign(student, {age:16, class:4})
-// student = Object { name: "Zdzisław", age: 16, class: 4 }
-let updatedStudent = Object.assign(student, {age:17, class:5})
-// udpatedStudent = { "name": "Zdzisław", "age": 17, "class": 5 }
+// Podanie pustego obiektu {} jako target tworzy NOWĄ kopię bez zmieniania `dog`
+const newDog = Object.assign({}, dog, { age: 99 }, { age: 222 });
+// newDog === { name: "Reksio", age: 222 }
+// dog    === { name: "Reksio", age: 10 } (bez zmian)
 
+const student = { name: "Zdzisław", age: 15, class: 3 };
+Object.assign(student, { age: 16, class: 4 });
+// student === { name: "Zdzisław", age: 16, class: 4 }
+
+const updatedStudent = Object.assign(student, { age: 17, class: 5 });
+// updatedStudent === { name: "Zdzisław", age: 17, class: 5 }
+// UWAGA: student === updatedStudent (to referencja do TEGO SAMEGO obiektu!)
 ```
 
+:::note Mutacja w miejscu
+Zwróć uwagę na ostatni przykład: `Object.assign(student, ...)` **modyfikuje bezpośrednio obiekt `student`** (nie tworzy jego kopii). Właśnie dlatego w naszym API wywołanie `Object.assign(game, ...)` na elemencie znalezionym przez `games.find(...)` od razu aktualizuje wpis wewnątrz tablicy `games`.
+:::
 
+### Definicja trasy `PATCH /games/:id`
 
-### Definicja trasy z `PATCH`
+W `PATCH` również nie powinniśmy bezkrytycznie wykonywać `Object.assign(game, req.body)`, ponieważ klient mógłby zmienić `game.id` albo dopisać nieistniejące pola (np. `"hacked": true`). Wyciągamy z `req.body` **wyłącznie dozwolone pola** i aktualizujemy tylko te, które zostały faktycznie przesłane:
 
 ```ts
-app.patch("/games/:id", (req, res) => {
-    try{
-        const id = Number(req.params.id);
-        const game = games.find(g => g.id === id);
-        if (!game) return res.status(404).send("Game not found");
-
-        Object.assign(game, req.body); // aktualizacja tylko podanych pól
-        res.json(game);
-    }catch(error){
-        console.error(error)
+app.patch("/games/:id", (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (Number.isNaN(id)) {
+      return res.status(400).json({ message: "Invalid game ID" });
     }
-});
 
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ message: "Game not found" });
+    }
+
+    const { title, year, platform, genre } = req.body ?? {};
+    const updates: Partial<Omit<Game, "id">> = {};
+
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({ message: "Invalid 'title'" });
+      }
+      updates.title = title.trim();
+    }
+
+    if (year !== undefined) {
+      if (typeof year !== "number") {
+        return res.status(400).json({ message: "Invalid 'year'" });
+      }
+      updates.year = year;
+    }
+
+    if (platform !== undefined) {
+      if (typeof platform !== "string" || !platform.trim()) {
+        return res.status(400).json({ message: "Invalid 'platform'" });
+      }
+      updates.platform = platform.trim();
+    }
+
+    if (genre !== undefined) {
+      if (typeof genre !== "string" || !genre.trim()) {
+        return res.status(400).json({ message: "Invalid 'genre'" });
+      }
+      updates.genre = genre.trim();
+    }
+
+    // Aktualizujemy w obiekcie `game` wyłącznie zweryfikowane pola
+    Object.assign(game, updates);
+    res.json(game);
+  } catch (error) {
+    console.error("Błąd częściowej aktualizacji gry:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
 ```
 
-### Zapytania do serwera
+:::tip Nowy typ narzędziowy TypeScript: `Partial<Omit<Game, "id">>`
+Złożyliśmy tu dwa wbudowane typy narzędziowe TypeScript:
+1. **`Omit<Game, "id">`** – bierze wszystkie pola interfejsu `Game` z wyjątkiem `id`.
+2. **`Partial<...>`** – zamienia wszystkie te pola na **opcjonalne** (`title?`, `year?`, `platform?`, `genre?`).
 
-```http request
+Dzięki temu obiekt `updates` idealnie opisuje dane do żądania `PATCH` – może zawierać dowolny podzbiór dozwolonych pól gry, ale nigdy nie pozwoli na dodanie pola `id` ani nieznanych właściwości.
+:::
 
-### Metoda Patch gra id=3
-# zamienimy year na 3984
+### Testy `PATCH` w pliku `requests/games-requests.http`
+
+```http
+### Częściowa aktualizacja gry o ID 3 (zmieniamy tylko pole year)
 PATCH {{baseUrl}}/games/3
 Content-Type: application/json
+Accept: application/json
 
 {
-    "year":3983
+  "year": 1985
 }
 
-### sprawdzamy poprawność zapytania o grę id=3
+### Sprawdź grę o ID 3 – pozostałe pola (title, platform, genre) powinny pozostać bez zmian
 GET {{baseUrl}}/games/3
 Accept: application/json
 
-### Metoda Patch z niepoprawnym id=9999
+### Test błędu 404 – nieistniejące ID
 PATCH {{baseUrl}}/games/9999
 Content-Type: application/json
 
 {
-  "year":3984
+  "year": 1985
 }
 
+### Test bezpieczeństwa – próba podmiany ID i dopisania nieznanego pola
+PATCH {{baseUrl}}/games/3
+Content-Type: application/json
+
+{
+  "id": 999,
+  "title": "Boulder Dash Remastered",
+  "secretField": "test"
+}
 ```
 
+Po wysłaniu ostatniego zapytania zwróć uwagę, że zmienił się wyłącznie tytuł gry (`"Boulder Dash Remastered"`), natomiast `id` nadal wynosi `3`, a nieznane pole `secretField` zostało całkowicie zignorowane.
 
+---
 
+## Zadania do samodzielnego przetestowania
+
+1. **Przetestuj różnicę między obiema wersjami `PUT`:** uruchom zapytanie `{ "title": "PONG" }` na wersji podstawowej `PUT`, a potem zamień trasę na wersję produkcyjną z walidacją i wyślij to samo zapytanie ponownie (powinien wrócić status `400`).
+2. **Sprawdź pusty `PATCH`:** dodaj walidację w `PATCH /games/:id`, która sprawdzi `if (Object.keys(updates).length === 0)` i zwróci status `400 Bad Request` z komunikatem `"No valid fields provided to update"`, gdy klient wyśle pusty obiekt `{}`.
+3. **Przetestuj błędny typ danych:** wyślij przez `PATCH /games/3` ciało `{ "year": "1985" }` (tekst zamiast liczby) i sprawdź odpowiedź serwera.
